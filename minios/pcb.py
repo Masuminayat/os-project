@@ -71,3 +71,57 @@ class PCB:
 
     def __repr__(self):
         return "PCB(pid=" + str(self.pid) + ", name=" + self.name + ", state=" + self.state + ")"
+
+
+class ProcessTable:
+    """The process table: every PCB in the system, looked up by pid."""
+
+    def __init__(self):
+        self.processes = {}   # pid -> PCB
+
+    def add(self, process):
+        """Add an existing PCB. Two processes may not share a pid."""
+        if process.pid in self.processes:
+            raise ValueError("pid " + str(process.pid) + " already exists")
+        self.processes[process.pid] = process
+
+    def next_pid(self):
+        """The pid a newly spawned process gets: one more than the largest pid."""
+        if len(self.processes) == 0:
+            return 1
+        return max(self.processes.keys()) + 1
+
+    def spawn(self, name, arrival, burst, priority):
+        """Create a new process (like fork + exec) and put it in the table."""
+        process = PCB(self.next_pid(), name, arrival, burst, priority)
+        self.add(process)
+        return process
+
+    def get(self, pid):
+        """Return the PCB for pid, or raise KeyError if there is none."""
+        if pid not in self.processes:
+            raise KeyError(pid)
+        return self.processes[pid]
+
+    def kill(self, pid):
+        """Terminate a process and remove its PCB from the table."""
+        process = self.get(pid)
+        if process.state != TERMINATED:
+            process.set_state(TERMINATED)
+        del self.processes[pid]
+        return process
+
+    def all(self):
+        """All PCBs, sorted by pid."""
+        pids = sorted(self.processes.keys())
+        result = []
+        for pid in pids:
+            result.append(self.processes[pid])
+        return result
+
+    def clear(self):
+        """Remove every process (used by reset and load)."""
+        self.processes = {}
+
+    def __len__(self):
+        return len(self.processes)

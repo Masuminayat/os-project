@@ -35,3 +35,23 @@ def test_bad_pcb_values_are_rejected():
         pcb.PCB(1, "P1", 0, 0, 2)      # burst must be at least 1
     with pytest.raises(ValueError):
         pcb.PCB(1, "P1", -1, 5, 2)     # arrival cannot be negative
+
+
+def test_spawn_gives_increasing_pids_and_kill_removes_the_process():
+    table = pcb.ProcessTable()
+    first = table.spawn("A", 0, 4, 1)
+    second = table.spawn("B", 2, 3, 2)
+    assert first.pid == 1
+    assert second.pid == 2
+    killed = table.kill(1)
+    assert killed.state == pcb.TERMINATED
+    assert len(table) == 1
+    with pytest.raises(KeyError):
+        table.get(1)
+
+
+def test_duplicate_pid_is_rejected():
+    table = pcb.ProcessTable()
+    table.add(pcb.PCB(7, "P7", 0, 1, 0))
+    with pytest.raises(ValueError):
+        table.add(pcb.PCB(7, "Other", 0, 1, 0))
