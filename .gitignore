@@ -1,0 +1,11 @@
+# Local working files (not part of the submission)
+docs/
+lecture-slides/
+CLAUDE.md
+PROJECT_BRAIN.md
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
