@@ -15,8 +15,11 @@ PROMPT = "minios> "
 ERROR_CODES = {
     10: "unknown command",
     11: "wrong number of arguments",
+    12: "argument is not a valid integer",
+    13: "argument out of range",
     20: "file not found",
     21: "bad file format",
+    31: "no such process",
 }
 
 
@@ -43,6 +46,24 @@ def check_arg_count(args, low, high, usage):
         raise ShellError(11, "usage: " + usage)
 
 
+def parse_int(text, what, minimum=None):
+    """Turn an argument into an int. ERR 12 if it is not a number, ERR 13 if too small."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise ShellError(12, what + " must be an integer, got '" + text + "'")
+    if minimum is not None and value < minimum:
+        raise ShellError(13, what + " must be at least " + str(minimum))
+    return value
+
+
+def show(value):
+    """Print None as '-' in tables."""
+    if value is None:
+        return "-"
+    return str(value)
+
+
 def find_file(name):
     """Return a path to an existing file: as given, or inside workloads/."""
     if os.path.isfile(name):
@@ -65,6 +86,10 @@ class MiniShell:
         self.commands = {}
         self.register("help", self.cmd_help, "help", "list all commands")
         self.register("load", self.cmd_load, "load <file>", "load a workload CSV into the process table")
+        self.register("ps", self.cmd_ps, "ps", "show the process table")
+        self.register("spawn", self.cmd_spawn, "spawn <name> <arrival> <burst> <priority>", "create a new process")
+        self.register("kill", self.cmd_kill, "kill <pid>", "terminate a process")
+        self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
     def register(self, name, method, usage, description):
@@ -119,6 +144,51 @@ class MiniShell:
         for process in processes:
             self.table.add(process)
         print("Loaded " + str(len(processes)) + " processes from " + path)
+
+    def cmd_ps(self, args):
+        check_arg_count(args, 0, 0, "ps")
+        if len(self.table) == 0:
+            print("(no processes)")
+            return
+        widths = [5, 10, 12, 9, 7, 11, 10, 11, 7]
+        header = ["PID", "NAME", "STATE", "ARRIVAL", "BURST", "REMAINING", "PRIORITY", "FIRST_RUN", "FINISH"]
+        print(self.table_line(header, widths))
+        for process in self.table.all():
+            values = [process.pid, process.name, process.state, process.arrival, process.burst,
+                      process.remaining, process.priority, show(process.first_run), show(process.finish)]
+            print(self.table_line(values, widths))
+
+    def table_line(self, values, widths):
+        """Join values into one line, each padded to its column width."""
+        line = ""
+        for index in range(len(values)):
+            line = line + str(values[index]).ljust(widths[index])
+        return line.rstrip()
+
+    def cmd_spawn(self, args):
+        usage = "spawn <name> <arrival> <burst> <priority>"
+        check_arg_count(args, 4, 4, usage)
+        name = args[0]
+        if "," in name:
+            raise ShellError(13, "name must not contain a comma")
+        arrival = parse_int(args[1], "arrival", 0)
+        burst = parse_int(args[2], "burst", 1)
+        priority = parse_int(args[3], "priority", 0)
+        process = self.table.spawn(name, arrival, burst, priority)
+        print("Spawned " + process.name + " with pid " + str(process.pid))
+
+    def cmd_kill(self, args):
+        check_arg_count(args, 1, 1, "kill <pid>")
+        pid = parse_int(args[0], "pid", 1)
+        if pid not in self.table.processes:
+            raise ShellError(31, "pid " + str(pid))
+        process = self.table.kill(pid)
+        print("Killed " + process.name + " (pid " + str(pid) + ")")
+
+    def cmd_reset(self, args):
+        check_arg_count(args, 0, 0, "reset")
+        self.table.clear()
+        print("Reset: process table cleared.")
 
     def cmd_exit(self, args):
         check_arg_count(args, 0, 0, "exit")
