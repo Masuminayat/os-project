@@ -19,7 +19,9 @@ ERROR_CODES = {
     13: "argument out of range",
     20: "file not found",
     21: "bad file format",
+    30: "no processes loaded",
     31: "no such process",
+    99: "internal error",
 }
 
 
@@ -84,7 +86,7 @@ class MiniShell:
 
         # command name -> (method, usage text, short description)
         self.commands = {}
-        self.register("help", self.cmd_help, "help", "list all commands")
+        self.register("help", self.cmd_help, "help [errors]", "list all commands, or all ERR codes")
         self.register("load", self.cmd_load, "load <file>", "load a workload CSV into the process table")
         self.register("ps", self.cmd_ps, "ps", "show the process table")
         self.register("spawn", self.cmd_spawn, "spawn <name> <arrival> <burst> <priority>", "create a new process")
@@ -109,21 +111,36 @@ class MiniShell:
             method(args)
         except ShellError as error:
             print(format_error(error.code, error.detail))
+        except KeyboardInterrupt:
+            print(format_error(99, "command interrupted"))
+        except Exception as error:
+            # Last safety net: a bug in a command must never crash the shell (C6).
+            print(format_error(99, type(error).__name__ + ": " + str(error)))
 
     def run_interactive(self):
         """The read-eval-print loop."""
         while self.running:
             try:
                 line = input(PROMPT)
-            except EOFError:
+            except EOFError:          # Ctrl-D or end of piped input
                 print()
                 break
+            except KeyboardInterrupt:  # Ctrl-C at the prompt: just show a new prompt
+                print()
+                continue
             self.execute(line)
 
     # ----- commands -----
 
     def cmd_help(self, args):
-        check_arg_count(args, 0, 0, "help")
+        check_arg_count(args, 0, 1, "help [errors]")
+        if len(args) == 1:
+            if args[0] != "errors":
+                raise ShellError(13, "usage: help [errors]")
+            print("Error codes:")
+            for code in sorted(ERROR_CODES.keys()):
+                print("  ERR " + str(code) + ": " + ERROR_CODES[code])
+            return
         print("Commands:")
         for name in self.commands:
             usage = self.commands[name][1]
