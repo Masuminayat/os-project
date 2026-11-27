@@ -6,6 +6,8 @@ identity of the process (pid, name), its current state and the CPU-scheduling
 information the scheduler needs (arrival, burst, remaining time, priority).
 """
 
+import csv
+
 # The five process states from the lecture's state diagram.
 NEW = "NEW"
 READY = "READY"
@@ -125,3 +127,77 @@ class ProcessTable:
 
     def __len__(self):
         return len(self.processes)
+
+
+# The five columns every workload CSV must have (the header row is required).
+WORKLOAD_COLUMNS = ["pid", "name", "arrival", "burst", "priority"]
+
+
+def _int_field(text, column, line_number):
+    """Turn one CSV field into an int, or raise a ValueError naming the line."""
+    try:
+        return int(text.strip())
+    except ValueError:
+        raise ValueError("line " + str(line_number) + ": " + column
+                         + " must be an integer, got '" + text.strip() + "'")
+
+
+def read_workload(path):
+    """Read a workload CSV and return a list of new PCBs.
+
+    The whole file is checked before anything is returned, so a bad file
+    never leaves a half-loaded process table behind.
+    """
+    # Concept: Lecture 4, ch. 3 - process creation: one PCB per job in the job list
+    with open(path, newline="", encoding="utf-8-sig") as handle:
+        rows = list(csv.reader(handle))
+
+    # Find the header: the first row that is not blank.
+    line_number = 0
+    header = None
+    while line_number < len(rows) and header is None:
+        cells = [cell.strip().lower() for cell in rows[line_number]]
+        line_number += 1
+        if "".join(cells) != "":
+            header = cells
+    if header is None:
+        raise ValueError("file is empty")
+    while len(header) > 0 and header[-1] == "":
+        header.pop()   # allow a trailing comma
+    if sorted(header) != sorted(WORKLOAD_COLUMNS):
+        raise ValueError("line " + str(line_number) + ": header must be pid,name,arrival,burst,priority")
+
+    # Column position of each field, so the columns may come in any order.
+    position = {}
+    for column in WORKLOAD_COLUMNS:
+        position[column] = header.index(column)
+
+    processes = []
+    seen_pids = set()
+    while line_number < len(rows):
+        row = rows[line_number]
+        line_number += 1
+        while len(row) > 0 and row[-1].strip() == "":
+            row = row[:-1]   # drop empty trailing fields
+        if len(row) == 0:
+            continue         # skip blank lines
+        if len(row) != len(WORKLOAD_COLUMNS):
+            raise ValueError("line " + str(line_number) + ": expected 5 fields, got " + str(len(row)))
+
+        pid = _int_field(row[position["pid"]], "pid", line_number)
+        name = row[position["name"]].strip()
+        arrival = _int_field(row[position["arrival"]], "arrival", line_number)
+        burst = _int_field(row[position["burst"]], "burst", line_number)
+        priority = _int_field(row[position["priority"]], "priority", line_number)
+        if pid in seen_pids:
+            raise ValueError("line " + str(line_number) + ": duplicate pid " + str(pid))
+        try:
+            process = PCB(pid, name, arrival, burst, priority)
+        except ValueError as error:
+            raise ValueError("line " + str(line_number) + ": " + str(error))
+        seen_pids.add(pid)
+        processes.append(process)
+
+    if len(processes) == 0:
+        raise ValueError("no process rows after the header")
+    return processes

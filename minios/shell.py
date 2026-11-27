@@ -4,6 +4,8 @@ Concept: Lecture 4, ch. 3 - the shell is the user's interface to the OS.
 It reads one command, runs it, prints the result and shows the prompt again.
 """
 
+import os
+
 from minios import pcb
 
 PROMPT = "minios> "
@@ -13,6 +15,8 @@ PROMPT = "minios> "
 ERROR_CODES = {
     10: "unknown command",
     11: "wrong number of arguments",
+    20: "file not found",
+    21: "bad file format",
 }
 
 
@@ -39,6 +43,16 @@ def check_arg_count(args, low, high, usage):
         raise ShellError(11, "usage: " + usage)
 
 
+def find_file(name):
+    """Return a path to an existing file: as given, or inside workloads/."""
+    if os.path.isfile(name):
+        return name
+    inside_workloads = os.path.join("workloads", name)
+    if os.path.isfile(inside_workloads):
+        return inside_workloads
+    raise ShellError(20, name)
+
+
 class MiniShell:
     """The MiniOS shell. One object holds the whole simulated system."""
 
@@ -50,6 +64,7 @@ class MiniShell:
         # command name -> (method, usage text, short description)
         self.commands = {}
         self.register("help", self.cmd_help, "help", "list all commands")
+        self.register("load", self.cmd_load, "load <file>", "load a workload CSV into the process table")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
     def register(self, name, method, usage, description):
@@ -89,6 +104,21 @@ class MiniShell:
             usage = self.commands[name][1]
             description = self.commands[name][2]
             print("  " + usage.ljust(46) + description)
+
+    def cmd_load(self, args):
+        if len(args) == 0:
+            raise ShellError(11, "usage: load <file>")
+        path = find_file(" ".join(args))   # a file name may contain spaces
+        try:
+            processes = pcb.read_workload(path)
+        except ValueError as error:      # also catches bad text encodings
+            raise ShellError(21, str(error))
+        except OSError as error:
+            raise ShellError(21, "cannot read file: " + str(error))
+        self.table.clear()
+        for process in processes:
+            self.table.add(process)
+        print("Loaded " + str(len(processes)) + " processes from " + path)
 
     def cmd_exit(self, args):
         check_arg_count(args, 0, 0, "exit")
