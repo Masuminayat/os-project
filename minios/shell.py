@@ -130,6 +130,23 @@ class MiniShell:
                 continue
             self.execute(line)
 
+    def run_script(self, path):
+        """Run every command in a file, echoing each one after the prompt."""
+        try:
+            with open(path, encoding="utf-8-sig") as handle:
+                lines = handle.readlines()
+        except OSError:
+            print(format_error(20, path))
+            return
+        for line in lines:
+            line = line.strip()
+            if line == "" or line.startswith("#"):
+                continue
+            print(PROMPT + line)
+            self.execute(line)
+            if not self.running:
+                break
+
     # ----- commands -----
 
     def cmd_help(self, args):

@@ -1,0 +1,14 @@
+# Phase 2 demo: shell, process table and error handling (M0)
+help
+load workloads/sample.csv
+ps
+spawn web 4 2 0
+kill 2
+ps
+load missing.csv
+spawn a b c d
+kill 99
+frobnicate
+reset
+ps
+exit
