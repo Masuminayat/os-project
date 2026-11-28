@@ -7,6 +7,7 @@ It reads one command, runs it, prints the result and shows the prompt again.
 import os
 
 from minios import pcb
+from minios import scheduler
 
 PROMPT = "minios> "
 
@@ -21,6 +22,7 @@ ERROR_CODES = {
     21: "bad file format",
     30: "no processes loaded",
     31: "no such process",
+    40: "unknown scheduling algorithm",
     99: "internal error",
 }
 
@@ -91,6 +93,8 @@ class MiniShell:
         self.register("ps", self.cmd_ps, "ps", "show the process table")
         self.register("spawn", self.cmd_spawn, "spawn <name> <arrival> <burst> <priority>", "create a new process")
         self.register("kill", self.cmd_kill, "kill <pid>", "terminate a process")
+        self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority> [quantum]",
+                      "run a CPU scheduling algorithm on the process table")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -218,6 +222,30 @@ class MiniShell:
             raise ShellError(31, "pid " + str(pid))
         process = self.table.kill(pid)
         print("Killed " + process.name + " (pid " + str(pid) + ")")
+
+    def cmd_sched(self, args):
+        usage = "sched <fcfs|sjf|srtf|rr|priority> [quantum]"
+        check_arg_count(args, 1, 2, usage)
+        algorithm = args[0].lower()
+        if algorithm not in scheduler.ALGORITHMS:
+            raise ShellError(40, "'" + args[0] + "', choose one of " + ", ".join(scheduler.ALGORITHMS))
+        quantum = None
+        if len(args) == 2:
+            raise ShellError(11, "usage: " + usage)
+        if len(self.table) == 0:
+            raise ShellError(30, "use load or spawn first")
+        result = scheduler.schedule(self.table.all(), algorithm, quantum)
+        print(scheduler.format_result(result))
+        self.record_run(result)
+
+    def record_run(self, result):
+        """Copy the outcome of a run back into the process table, so ps shows it."""
+        for finished in result.processes:
+            process = self.table.get(finished.pid)
+            process.state = finished.state
+            process.remaining = finished.remaining
+            process.first_run = finished.first_run
+            process.finish = finished.finish
 
     def cmd_reset(self, args):
         check_arg_count(args, 0, 0, "reset")

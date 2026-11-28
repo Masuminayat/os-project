@@ -134,3 +134,41 @@ def schedule(processes, algorithm, quantum=None):
 
     jobs.sort(key=lambda p: p.pid)
     return ScheduleResult(algorithm, quantum, jobs, timeline, switches)
+
+
+def gantt_blocks(timeline):
+    """Merge equal neighbouring ticks into blocks: [start, label, end]."""
+    blocks = []
+    for tick in range(len(timeline)):
+        label = timeline[tick]
+        if len(blocks) > 0 and blocks[-1][1] == label:
+            blocks[-1][2] = tick + 1          # extend the current block
+        else:
+            blocks.append([tick, label, tick + 1])
+    return blocks
+
+
+def format_gantt(timeline):
+    """GANTT: [0-P1-5] [5-P2-8] ... with idle gaps as [a-IDLE-b]."""
+    parts = []
+    for block in gantt_blocks(timeline):
+        parts.append("[" + str(block[0]) + "-" + block[1] + "-" + str(block[2]) + "]")
+    return "GANTT: " + " ".join(parts)
+
+
+def format_result(result):
+    """The exact output format from the brief (constraint C7)."""
+    lines = [format_gantt(result.timeline), "PID CT TAT WT RT"]
+    for process in result.processes:
+        values = [process.name, process.finish, result.turnaround(process),
+                  result.waiting(process), result.response(process)]
+        words = []
+        for value in values:
+            words.append(str(value))
+        lines.append(" ".join(words))
+    summary = "AVG_WT={:.2f} AVG_TAT={:.2f} AVG_RT={:.2f} CPU_UTIL={:.2f}% THROUGHPUT={:.2f} SWITCHES={}".format(
+        result.average(result.waiting), result.average(result.turnaround),
+        result.average(result.response), result.cpu_utilization(),
+        result.throughput(), result.switches)
+    lines.append(summary)
+    return "\n".join(lines)
