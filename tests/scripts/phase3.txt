@@ -1,0 +1,7 @@
+# Phase 3 demo: FCFS and SJF on the sample workload (M1)
+load workloads/sample.csv
+sched fcfs
+sched sjf
+ps
+sched lottery
+exit
