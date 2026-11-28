@@ -1,0 +1,136 @@
+"""Tick-driven CPU scheduler (M1).
+
+Concept: Lecture 7, ch. 6 - CPU scheduling.
+Time is an integer tick counter. One pass of the main loop is one tick:
+processes that arrive at this tick join the ready queue, the policy picks a
+process, and that process runs for exactly one tick. No real time passes, so
+there is no time.sleep anywhere (constraint C2).
+"""
+
+from minios import pcb
+
+ALGORITHMS = ["fcfs"]
+IDLE = "IDLE"
+
+
+class ScheduleResult:
+    """Everything one scheduling run produced."""
+
+    def __init__(self, algorithm, quantum, processes, timeline, switches):
+        self.algorithm = algorithm
+        self.quantum = quantum
+        self.processes = processes   # finished PCB copies, sorted by pid
+        self.timeline = timeline     # one entry per tick: a process name or IDLE
+        self.switches = switches     # times the CPU moved to a different process
+
+    # Per-process criteria from Lecture 7 (ch. 6, "Scheduling Criteria").
+    def turnaround(self, process):
+        """Turnaround time = completion time - arrival time."""
+        return process.finish - process.arrival
+
+    def waiting(self, process):
+        """Waiting time = time spent in the ready queue = turnaround - burst."""
+        return self.turnaround(process) - process.burst
+
+    def response(self, process):
+        """Response time = first time on the CPU - arrival time."""
+        return process.first_run - process.arrival
+
+    def average(self, metric):
+        """Average of one metric (turnaround, waiting or response) over all processes."""
+        total = 0
+        for process in self.processes:
+            total = total + metric(process)
+        return total / len(self.processes)
+
+    def makespan(self):
+        """Ticks from time 0 until the last process finished."""
+        return len(self.timeline)
+
+    def busy_ticks(self):
+        busy = 0
+        for label in self.timeline:
+            if label != IDLE:
+                busy = busy + 1
+        return busy
+
+    def cpu_utilization(self):
+        """Percentage of ticks in which the CPU ran a process (idle ticks lower it)."""
+        return 100.0 * self.busy_ticks() / self.makespan()
+
+    def throughput(self):
+        """Processes completed per tick."""
+        return len(self.processes) / self.makespan()
+
+
+def selection_key(process, algorithm):
+    """Smaller key = chosen first. Every key ends in (arrival, pid): the tie-break rule C5."""
+    return (process.arrival, process.pid)
+
+
+def pick_next(ready, running, algorithm):
+    """Choose the process that should hold the CPU for the coming tick."""
+    if running is not None:
+        return running   # non-pre-emptive: the running process keeps the CPU
+    best = None
+    for process in ready:
+        if best is None or selection_key(process, algorithm) < selection_key(best, algorithm):
+            best = process
+    return best
+
+
+def schedule(processes, algorithm, quantum=None):
+    """Run one algorithm on copies of the given PCBs and return a ScheduleResult."""
+    # Concept: Lecture 7, ch. 6 - short-term scheduler and dispatcher, simulated one tick at a time
+    if algorithm not in ALGORITHMS:
+        raise ValueError("unknown algorithm " + str(algorithm))
+
+    jobs = []
+    for process in processes:
+        jobs.append(process.fresh_copy())
+    jobs.sort(key=lambda p: (p.arrival, p.pid))   # arrival order, ties by lower pid (C5)
+
+    ready = []          # the ready queue
+    running = None      # the process on the CPU, or None
+    last_pid = None     # pid of the last process that used the CPU
+    switches = 0
+    timeline = []
+    next_job = 0        # index of the next job that has not arrived yet
+    finished = 0
+    time = 0
+
+    while finished < len(jobs):
+        # 1. Every process arriving at this tick joins the ready queue.
+        while next_job < len(jobs) and jobs[next_job].arrival <= time:
+            jobs[next_job].set_state(pcb.READY)
+            ready.append(jobs[next_job])
+            next_job = next_job + 1
+
+        # 2. The policy decides who runs during this tick (dispatch).
+        chosen = pick_next(ready, running, algorithm)
+        if chosen is not running:
+            if chosen is not None:
+                ready.remove(chosen)
+                chosen.set_state(pcb.RUNNING)
+            running = chosen
+
+        # 3. Run for one tick (or leave the CPU idle).
+        if running is None:
+            timeline.append(IDLE)
+        else:
+            if running.first_run is None:
+                running.first_run = time
+            if last_pid is not None and last_pid != running.pid:
+                switches = switches + 1   # the CPU moved to a different process
+            last_pid = running.pid
+            running.remaining = running.remaining - 1
+            timeline.append(running.name)
+            if running.remaining == 0:
+                running.finish = time + 1
+                running.set_state(pcb.TERMINATED)
+                running = None
+                finished = finished + 1
+        time = time + 1
+
+    jobs.sort(key=lambda p: p.pid)
+    return ScheduleResult(algorithm, quantum, jobs, timeline, switches)
