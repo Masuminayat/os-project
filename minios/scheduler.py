@@ -9,7 +9,7 @@ there is no time.sleep anywhere (constraint C2).
 
 from minios import pcb
 
-ALGORITHMS = ["fcfs"]
+ALGORITHMS = ["fcfs", "sjf"]
 IDLE = "IDLE"
 
 
@@ -65,6 +65,10 @@ class ScheduleResult:
 
 def selection_key(process, algorithm):
     """Smaller key = chosen first. Every key ends in (arrival, pid): the tie-break rule C5."""
+    if algorithm == "sjf":
+        # Shortest-Job-First: the shortest CPU burst goes first (optimal average waiting time).
+        return (process.burst, process.arrival, process.pid)
+    # FCFS: first come, first served.
     return (process.arrival, process.pid)
 
 
