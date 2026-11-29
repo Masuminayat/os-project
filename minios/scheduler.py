@@ -81,6 +81,7 @@ def selection_key(process, algorithm):
 
 def pick_next(ready, running, algorithm):
     """Choose the process that should hold the CPU for the coming tick."""
+    # Concept: Lecture 7, ch. 6 - short-term scheduler: selects from the ready queue (pre-emptive vs non-pre-emptive)
     if running is not None and algorithm != "srtf":
         return running   # non-pre-emptive: the running process keeps the CPU
     if algorithm == "rr":
@@ -196,6 +197,7 @@ def format_gantt(timeline):
 
 def format_result(result):
     """The exact output format from the brief (constraint C7)."""
+    # Concept: Lecture 7, ch. 6 - Gantt chart and scheduling criteria (CT, TAT, WT, RT)
     lines = [format_gantt(result.timeline), "PID CT TAT WT RT"]
     for process in result.processes:
         values = [process.name, process.finish, result.turnaround(process),

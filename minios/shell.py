@@ -82,6 +82,7 @@ class MiniShell:
     """The MiniOS shell. One object holds the whole simulated system."""
 
     def __init__(self, seed=None):
+        # Concept: Lecture 4, ch. 3 - the OS keeps one process table; the shell is the user interface to it
         self.seed = seed
         self.table = pcb.ProcessTable()
         self.running = True
@@ -103,6 +104,7 @@ class MiniShell:
 
     def execute(self, line):
         """Run one command line. Errors are printed, never raised."""
+        # Concept: Lecture 1-2, ch. 1-2 - command interpreter (shell) as an OS service
         words = line.split()
         if len(words) == 0 or words[0].startswith("#"):
             return
@@ -136,6 +138,7 @@ class MiniShell:
 
     def run_script(self, path):
         """Run every command in a file, echoing each one after the prompt."""
+        # Concept: Lecture 1-2, ch. 1-2 - batch interface: commands read from a file instead of a user
         try:
             with open(path, encoding="utf-8-sig") as handle:
                 lines = handle.readlines()
@@ -224,6 +227,7 @@ class MiniShell:
         print("Killed " + process.name + " (pid " + str(pid) + ")")
 
     def cmd_sched(self, args):
+        # Concept: Lecture 7, ch. 6 - CPU scheduling algorithms run on the process table
         usage = "sched <fcfs|sjf|srtf|rr|priority> [quantum]"
         check_arg_count(args, 1, 2, usage)
         algorithm = args[0].lower()
@@ -231,7 +235,9 @@ class MiniShell:
             raise ShellError(40, "'" + args[0] + "', choose one of " + ", ".join(scheduler.ALGORITHMS))
         quantum = None
         if len(args) == 2:
-            raise ShellError(11, "usage: " + usage)
+            if algorithm != "rr":
+                raise ShellError(13, "a quantum is only used by rr")
+            quantum = parse_int(args[1], "quantum", 1)
         if len(self.table) == 0:
             raise ShellError(30, "use load or spawn first")
         result = scheduler.schedule(self.table.all(), algorithm, quantum)

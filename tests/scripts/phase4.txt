@@ -1,0 +1,13 @@
+# Phase 4 demo: all five algorithms, quantum handling and idle gaps (M1)
+load workloads/sample.csv
+sched fcfs
+sched sjf
+sched srtf
+sched rr 4
+sched priority
+sched rr
+sched rr 0
+sched sjf 2
+load workloads/gaps.csv
+sched priority
+exit

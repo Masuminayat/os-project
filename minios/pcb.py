@@ -33,6 +33,7 @@ class PCB:
     """One Process Control Block: everything the OS knows about a process."""
 
     def __init__(self, pid, name, arrival, burst, priority):
+        # Concept: Lecture 4, ch. 3 - Process Control Block fields (identity, state, scheduling info)
         if pid < 1:
             raise ValueError("pid must be 1 or more")
         if name == "":

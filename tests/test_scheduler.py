@@ -57,3 +57,50 @@ def test_scheduler_does_not_change_the_original_pcbs():
 def test_unknown_algorithm_is_rejected():
     with pytest.raises(ValueError):
         scheduler.schedule(sample(), "lottery")
+
+
+def test_srtf_self_check():
+    result = scheduler.schedule(sample(), "srtf")
+    assert averages(result) == (5.00, 10.50, 4.25, 4)
+    assert scheduler.format_gantt(result.timeline) == "GANTT: [0-P1-1] [1-P2-4] [4-P1-8] [8-P4-14] [14-P3-22]"
+
+
+def test_rr_quantum_4_self_check():
+    result = scheduler.schedule(sample(), "rr", 4)
+    assert averages(result) == (9.25, 14.75, 4.00, 6)
+    assert scheduler.format_gantt(result.timeline) == (
+        "GANTT: [0-P1-4] [4-P2-7] [7-P3-11] [11-P4-15] [15-P1-16] [16-P3-20] [20-P4-22]")
+
+
+def test_rr_new_arrival_joins_queue_before_preempted_process():
+    # A's quantum ends at tick 2, the same tick B arrives: B must run next (rule C5).
+    jobs = [pcb.PCB(1, "A", 0, 4, 0), pcb.PCB(2, "B", 2, 2, 0)]
+    result = scheduler.schedule(jobs, "rr", 2)
+    assert scheduler.format_gantt(result.timeline) == "GANTT: [0-A-2] [2-B-4] [4-A-6]"
+
+
+def test_priority_is_non_preemptive_and_lower_number_wins():
+    result = scheduler.schedule(pcb.read_workload("workloads/gaps.csv"), "priority")
+    # P1 keeps the CPU although P3 (priority 1) arrives while it runs.
+    assert scheduler.format_gantt(result.timeline) == (
+        "GANTT: [0-IDLE-2] [2-P1-6] [6-P3-7] [7-P2-9] [9-IDLE-12] [12-P4-15]")
+
+
+def test_idle_gaps_lower_cpu_utilization():
+    result = scheduler.schedule(pcb.read_workload("workloads/gaps.csv"), "fcfs")
+    assert result.busy_ticks() == 10
+    assert result.makespan() == 15
+    assert "CPU_UTIL=66.67%" in scheduler.format_result(result)
+
+
+def test_sched_command_handles_quantum_and_errors(capsys):
+    from minios.shell import MiniShell
+    sh = MiniShell()
+    sh.execute("load workloads/sample.csv")
+    sh.execute("sched rr 4")
+    sh.execute("sched rr 0")
+    sh.execute("sched fcfs 3")
+    out = capsys.readouterr().out
+    assert "SWITCHES=6" in out
+    assert "ERR 13: " in out
+    assert out.count("ERR ") == 2

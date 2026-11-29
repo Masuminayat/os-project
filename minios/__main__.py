@@ -14,6 +14,7 @@ from minios.shell import MiniShell
 
 
 def main(argv=None):
+    # Concept: Lecture 1-2, ch. 1-2 - user interfaces to the OS: interactive (CLI) and batch (script)
     parser = argparse.ArgumentParser(prog="minios", description="MiniOS operating-system simulator")
     parser.add_argument("--script", help="run the commands in this file, then exit")
     parser.add_argument("--seed", type=int, help="random seed for reproducible results")
