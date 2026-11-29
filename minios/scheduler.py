@@ -9,7 +9,7 @@ there is no time.sleep anywhere (constraint C2).
 
 from minios import pcb
 
-ALGORITHMS = ["fcfs", "sjf", "srtf", "rr"]
+ALGORITHMS = ["fcfs", "sjf", "srtf", "rr", "priority"]
 DEFAULT_QUANTUM = 4
 IDLE = "IDLE"
 
@@ -72,6 +72,9 @@ def selection_key(process, algorithm):
     if algorithm == "srtf":
         # Shortest-Remaining-Time-First: pre-emptive SJF, compares the time still needed.
         return (process.remaining, process.arrival, process.pid)
+    if algorithm == "priority":
+        # Priority (non-pre-emptive): smallest priority number = highest priority.
+        return (process.priority, process.arrival, process.pid)
     # FCFS: first come, first served.
     return (process.arrival, process.pid)
 
