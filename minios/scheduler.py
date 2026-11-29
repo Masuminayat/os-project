@@ -9,7 +9,7 @@ there is no time.sleep anywhere (constraint C2).
 
 from minios import pcb
 
-ALGORITHMS = ["fcfs", "sjf"]
+ALGORITHMS = ["fcfs", "sjf", "srtf"]
 IDLE = "IDLE"
 
 
@@ -68,16 +68,22 @@ def selection_key(process, algorithm):
     if algorithm == "sjf":
         # Shortest-Job-First: the shortest CPU burst goes first (optimal average waiting time).
         return (process.burst, process.arrival, process.pid)
+    if algorithm == "srtf":
+        # Shortest-Remaining-Time-First: pre-emptive SJF, compares the time still needed.
+        return (process.remaining, process.arrival, process.pid)
     # FCFS: first come, first served.
     return (process.arrival, process.pid)
 
 
 def pick_next(ready, running, algorithm):
     """Choose the process that should hold the CPU for the coming tick."""
-    if running is not None:
+    if running is not None and algorithm != "srtf":
         return running   # non-pre-emptive: the running process keeps the CPU
+    candidates = list(ready)
+    if running is not None:
+        candidates.append(running)   # SRTF: the running process must compete every tick
     best = None
-    for process in ready:
+    for process in candidates:
         if best is None or selection_key(process, algorithm) < selection_key(best, algorithm):
             best = process
     return best
@@ -113,6 +119,10 @@ def schedule(processes, algorithm, quantum=None):
         # 2. The policy decides who runs during this tick (dispatch).
         chosen = pick_next(ready, running, algorithm)
         if chosen is not running:
+            if running is not None:
+                # Pre-emption: the running process goes back to the ready queue.
+                running.set_state(pcb.READY)
+                ready.append(running)
             if chosen is not None:
                 ready.remove(chosen)
                 chosen.set_state(pcb.RUNNING)
