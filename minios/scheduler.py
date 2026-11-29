@@ -9,7 +9,8 @@ there is no time.sleep anywhere (constraint C2).
 
 from minios import pcb
 
-ALGORITHMS = ["fcfs", "sjf", "srtf"]
+ALGORITHMS = ["fcfs", "sjf", "srtf", "rr"]
+DEFAULT_QUANTUM = 4
 IDLE = "IDLE"
 
 
@@ -79,6 +80,11 @@ def pick_next(ready, running, algorithm):
     """Choose the process that should hold the CPU for the coming tick."""
     if running is not None and algorithm != "srtf":
         return running   # non-pre-emptive: the running process keeps the CPU
+    if algorithm == "rr":
+        # Round Robin: the ready queue is a FIFO queue, take the process at the front.
+        if len(ready) == 0:
+            return None
+        return ready[0]
     candidates = list(ready)
     if running is not None:
         candidates.append(running)   # SRTF: the running process must compete every tick
@@ -94,6 +100,10 @@ def schedule(processes, algorithm, quantum=None):
     # Concept: Lecture 7, ch. 6 - short-term scheduler and dispatcher, simulated one tick at a time
     if algorithm not in ALGORITHMS:
         raise ValueError("unknown algorithm " + str(algorithm))
+    if algorithm == "rr" and quantum is None:
+        quantum = DEFAULT_QUANTUM
+    if quantum is not None and quantum < 1:
+        raise ValueError("quantum must be 1 or more")
 
     jobs = []
     for process in processes:
@@ -102,6 +112,7 @@ def schedule(processes, algorithm, quantum=None):
 
     ready = []          # the ready queue
     running = None      # the process on the CPU, or None
+    used = 0            # ticks the running process has used of its RR quantum
     last_pid = None     # pid of the last process that used the CPU
     switches = 0
     timeline = []
@@ -116,7 +127,15 @@ def schedule(processes, algorithm, quantum=None):
             ready.append(jobs[next_job])
             next_job = next_job + 1
 
-        # 2. The policy decides who runs during this tick (dispatch).
+        # 2. RR: if the quantum ran out, the process goes to the back of the queue.
+        #    This happens AFTER this tick's arrivals joined, so a process arriving
+        #    at the same tick is queued before the pre-empted one (rule C5).
+        if algorithm == "rr" and running is not None and used == quantum:
+            running.set_state(pcb.READY)
+            ready.append(running)
+            running = None
+
+        # 3. The policy decides who runs during this tick (dispatch).
         chosen = pick_next(ready, running, algorithm)
         if chosen is not running:
             if running is not None:
@@ -126,9 +145,10 @@ def schedule(processes, algorithm, quantum=None):
             if chosen is not None:
                 ready.remove(chosen)
                 chosen.set_state(pcb.RUNNING)
+                used = 0
             running = chosen
 
-        # 3. Run for one tick (or leave the CPU idle).
+        # 4. Run for one tick (or leave the CPU idle).
         if running is None:
             timeline.append(IDLE)
         else:
@@ -138,6 +158,7 @@ def schedule(processes, algorithm, quantum=None):
                 switches = switches + 1   # the CPU moved to a different process
             last_pid = running.pid
             running.remaining = running.remaining - 1
+            used = used + 1
             timeline.append(running.name)
             if running.remaining == 0:
                 running.finish = time + 1
