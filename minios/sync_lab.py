@@ -107,3 +107,97 @@ def race_demo(thread_count=2, times=1000000, log=None):
     print("WITH LOCK: total=" + str(safe_total) + " expected=" + str(expected)
           + " lost_updates=" + str(expected - safe_total))
     return unsafe_total, safe_total
+
+
+# ---------------------------------------------------------------- bounded buffer
+
+class BoundedBuffer:
+    """Producer-consumer buffer: one mutex and two counting semaphores."""
+
+    def __init__(self, size, log):
+        self.size = size
+        self.items = []
+        self.mutex = threading.Lock()              # protects self.items
+        self.empty = threading.Semaphore(size)     # counts free slots
+        self.full = threading.Semaphore(0)         # counts filled slots
+        self.log = log
+        self.produced = 0
+        self.consumed = 0
+        self.max_fill = 0                          # proves we never went above size
+
+    def put(self, item, who):
+        """Called by a producer that already did wait(empty)."""
+        with self.mutex:
+            self.items.append(item)
+            self.produced = self.produced + 1
+            if len(self.items) > self.max_fill:
+                self.max_fill = len(self.items)
+            self.log.log(who + " produced " + item + "  buffer=" + str(len(self.items)) + "/" + str(self.size))
+        self.full.release()                        # signal(full)
+
+    def take(self, who):
+        """Called by a consumer that already did wait(full)."""
+        with self.mutex:
+            item = self.items.pop(0)
+            self.consumed = self.consumed + 1
+            self.log.log(who + " consumed " + item + "  buffer=" + str(len(self.items)) + "/" + str(self.size))
+        self.empty.release()                       # signal(empty)
+        return item
+
+
+def producer(buffer, name, stop):
+    """Make items faster than consumers use them, so the buffer fills up."""
+    count = 0
+    while not stop.is_set():
+        time.sleep(random.uniform(0.02, 0.1))      # time to make the next item
+        count = count + 1
+        if not buffer.empty.acquire(blocking=False):   # wait(empty) ...
+            buffer.log.log(name + " waits: buffer full")
+            got_slot = False
+            while not got_slot and not stop.is_set():
+                got_slot = buffer.empty.acquire(timeout=0.1)   # ... blocks until a slot is free
+            if not got_slot:
+                return                             # time is up while waiting
+        buffer.put(name + "-" + str(count), name)
+
+
+def consumer(buffer, name, producers_done):
+    while True:
+        if not buffer.full.acquire(timeout=0.1):   # wait(full)
+            if producers_done.is_set():
+                return                             # nothing left and nothing coming
+            continue
+        buffer.take(name)
+        time.sleep(random.uniform(0.1, 0.3))       # time to use the item
+
+
+def bounded_buffer_demo(pairs=2, seconds=3, size=5, log=None):
+    """Run `pairs` producers and `pairs` consumers for `seconds`, then report."""
+    # Concept: Lecture 9, ch. 5 - bounded-buffer problem with a mutex and two semaphores
+    if log is None:
+        log = EventLog()
+    buffer = BoundedBuffer(size, log)
+    stop = threading.Event()
+    producers_done = threading.Event()
+    print("BOUNDED BUFFER: " + str(pairs) + " producers, " + str(pairs) + " consumers, buffer size "
+          + str(size) + ", " + str(seconds) + " s")
+
+    producer_threads = []
+    consumer_threads = []
+    for number in range(1, pairs + 1):
+        producer_threads.append(threading.Thread(target=producer, args=(buffer, "Prod" + str(number), stop)))
+        consumer_threads.append(threading.Thread(target=consumer, args=(buffer, "Cons" + str(number), producers_done)))
+    for worker in producer_threads + consumer_threads:
+        worker.start()
+
+    stop.wait(seconds)            # let the threads work (the main thread just waits)
+    stop.set()
+    for worker in producer_threads:
+        worker.join()
+    producers_done.set()          # consumers finish what is left, then stop
+    for worker in consumer_threads:
+        worker.join()
+
+    print("RESULT: produced=" + str(buffer.produced) + " consumed=" + str(buffer.consumed)
+          + " left_in_buffer=" + str(len(buffer.items)) + " max_fill=" + str(buffer.max_fill) + "/" + str(size))
+    return buffer
