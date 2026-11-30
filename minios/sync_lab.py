@@ -1,0 +1,109 @@
+"""Synchronization lab (M2): real OS threads with real locks and semaphores.
+
+Concept: Lecture 8 and 9, ch. 5 - the critical-section problem, mutex locks,
+semaphores and the classic synchronization problems.
+Every demo here starts real threading.Thread objects (constraint C3).
+"""
+
+import random
+import threading
+import time
+
+
+class EventLog:
+    """A live event log that many threads can write to safely."""
+
+    def __init__(self, quiet=False):
+        self.lock = threading.Lock()     # only one thread prints at a time
+        self.start = time.perf_counter()
+        self.quiet = quiet               # tests turn printing off
+        self.count = 0
+
+    def log(self, text):
+        with self.lock:
+            self.count = self.count + 1
+            if not self.quiet:
+                elapsed = time.perf_counter() - self.start
+                print("[{:7.3f}s] {}".format(elapsed, text), flush=True)
+
+
+# ---------------------------------------------------------------- race condition
+
+class Counter:
+    """The shared variable both threads update."""
+
+    def __init__(self):
+        self.value = 0
+
+
+def read_value(counter):
+    return counter.value
+
+
+def write_value(counter, value):
+    counter.value = value
+
+
+def increment_without_lock(counter, times):
+    """count = count + 1 as two separate steps: read, then write.
+
+    Another thread can run between the read and the write. It then writes
+    its own value, and one of the two increments is lost (a lost update).
+    """
+    for _ in range(times):
+        current = read_value(counter)        # read the shared value
+        write_value(counter, current + 1)    # write it back (may overwrite another thread)
+
+
+def increment_with_lock(counter, times, lock):
+    """The same steps, but inside a critical section protected by a mutex lock."""
+    for _ in range(times):
+        with lock:                           # acquire() ... release()
+            current = read_value(counter)
+            write_value(counter, current + 1)
+
+
+def run_counter_threads(thread_count, times, lock, log, label):
+    """Start thread_count real threads that each add 1 to the counter `times` times."""
+    # Concept: Lecture 8, ch. 5 - race condition on shared data between concurrent threads
+    counter = Counter()
+    threads = []
+    for number in range(1, thread_count + 1):
+        if lock is None:
+            worker = threading.Thread(target=increment_without_lock, args=(counter, times))
+        else:
+            worker = threading.Thread(target=increment_with_lock, args=(counter, times, lock))
+        worker.name = "T" + str(number)
+        threads.append(worker)
+    for worker in threads:
+        log.log(worker.name + " started " + label)
+        worker.start()
+    for worker in threads:
+        worker.join()
+        log.log(worker.name + " finished")
+    return counter.value
+
+
+def race_demo(thread_count=2, times=1000000, log=None):
+    """Run the counter first without a lock, then with one. Returns both totals."""
+    # Concept: Lecture 8, ch. 5 - critical-section problem and its solution with a mutex lock
+    if log is None:
+        log = EventLog()
+    expected = thread_count * times
+    print("RACE CONDITION: " + str(thread_count) + " threads x " + str(times)
+          + " increments, expected total " + str(expected))
+
+    print("--- run 1: WITHOUT a lock ---")
+    unsafe_total = run_counter_threads(thread_count, times, None, log, "(no lock)")
+    lost = expected - unsafe_total
+    print("WITHOUT LOCK: total=" + str(unsafe_total) + " expected=" + str(expected)
+          + " lost_updates=" + str(lost))
+    if lost == 0:
+        print("(no update was lost this time; the race depends on timing, run it again)")
+
+    print("--- run 2: WITH a lock ---")
+    lock = threading.Lock()
+    safe_total = run_counter_threads(thread_count, times, lock, log, "(with lock)")
+    print("WITH LOCK: total=" + str(safe_total) + " expected=" + str(expected)
+          + " lost_updates=" + str(expected - safe_total))
+    return unsafe_total, safe_total
