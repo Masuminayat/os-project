@@ -201,3 +201,70 @@ def bounded_buffer_demo(pairs=2, seconds=3, size=5, log=None):
     print("RESULT: produced=" + str(buffer.produced) + " consumed=" + str(buffer.consumed)
           + " left_in_buffer=" + str(len(buffer.items)) + " max_fill=" + str(buffer.max_fill) + "/" + str(size))
     return buffer
+
+
+# ---------------------------------------------------------------- dining philosophers
+
+def philosopher(number, forks, meals, stop, log):
+    """One philosopher: think, pick up two forks, eat, put the forks down, repeat."""
+    # Concept: Deadlock Prevention slides (Lecture 10) - break circular wait with a fixed resource order
+    count = len(forks)
+    left = number
+    right = (number + 1) % count
+    # Always pick up the LOWER-numbered fork first. The last philosopher therefore
+    # reaches for fork 0 before fork N-1, so a cycle of waiting can never close.
+    first = min(left, right)
+    second = max(left, right)
+    name = "Phil" + str(number)
+    # Keep going until time is up, but never stop before eating at least once.
+    while not stop.is_set() or meals[number] == 0:
+        time.sleep(random.uniform(0.05, 0.2))       # thinking
+        with forks[first]:
+            with forks[second]:
+                meals[number] = meals[number] + 1
+                log.log(name + " picks up forks " + str(first) + " and " + str(second)
+                        + ", eating (meal " + str(meals[number]) + ")")
+                time.sleep(random.uniform(0.05, 0.15))   # eating
+        log.log(name + " puts down forks " + str(first) + " and " + str(second) + ", thinking")
+
+
+def philosophers_demo(count=5, seconds=3, log=None):
+    """Run `count` philosophers for `seconds` and check that everyone ate."""
+    # Concept: Lecture 9, ch. 5 - dining-philosophers problem (one mutex lock per fork)
+    if log is None:
+        log = EventLog()
+    forks = []
+    for _ in range(count):
+        forks.append(threading.Lock())
+    meals = [0] * count
+    stop = threading.Event()
+    print("DINING PHILOSOPHERS: " + str(count) + " philosophers, " + str(seconds)
+          + " s, forks taken in increasing order (no circular wait)")
+
+    threads = []
+    for number in range(count):
+        threads.append(threading.Thread(target=philosopher, args=(number, forks, meals, stop, log)))
+    for worker in threads:
+        worker.start()
+    stop.wait(seconds)
+    stop.set()
+
+    # Watchdog: if a thread is still stuck long after time is up, report it.
+    stuck = []
+    for worker in threads:
+        worker.join(timeout=5)
+        if worker.is_alive():
+            stuck.append(worker.name)
+
+    for number in range(count):
+        print("Phil" + str(number) + " ate " + str(meals[number]) + " times")
+    everyone_ate = min(meals) >= 1
+    if everyone_ate:
+        print("EVERY PHILOSOPHER ATE AT LEAST ONCE: YES")
+    else:
+        print("EVERY PHILOSOPHER ATE AT LEAST ONCE: NO")
+    if len(stuck) == 0:
+        print("DEADLOCK: none (all threads finished)")
+    else:
+        print("DEADLOCK SUSPECTED: still blocked: " + ", ".join(stuck))
+    return meals
