@@ -8,6 +8,7 @@ import os
 
 from minios import pcb
 from minios import scheduler
+from minios import sync_lab
 
 PROMPT = "minios> "
 
@@ -23,6 +24,7 @@ ERROR_CODES = {
     30: "no processes loaded",
     31: "no such process",
     40: "unknown scheduling algorithm",
+    50: "unknown synchronization problem",
     99: "internal error",
 }
 
@@ -50,14 +52,16 @@ def check_arg_count(args, low, high, usage):
         raise ShellError(11, "usage: " + usage)
 
 
-def parse_int(text, what, minimum=None):
-    """Turn an argument into an int. ERR 12 if it is not a number, ERR 13 if too small."""
+def parse_int(text, what, minimum=None, maximum=None):
+    """Turn an argument into an int. ERR 12 if it is not a number, ERR 13 if out of range."""
     try:
         value = int(text)
     except ValueError:
         raise ShellError(12, what + " must be an integer, got '" + text + "'")
     if minimum is not None and value < minimum:
         raise ShellError(13, what + " must be at least " + str(minimum))
+    if maximum is not None and value > maximum:
+        raise ShellError(13, what + " must be at most " + str(maximum))
     return value
 
 
@@ -96,6 +100,8 @@ class MiniShell:
         self.register("kill", self.cmd_kill, "kill <pid>", "terminate a process")
         self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority> [quantum]",
                       "run a CPU scheduling algorithm on the process table")
+        self.register("sync", self.cmd_sync, "sync <race|bounded-buffer|philosophers> [threads] [seconds]",
+                      "run a real multithreaded synchronization demo")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -243,6 +249,36 @@ class MiniShell:
         result = scheduler.schedule(self.table.all(), algorithm, quantum)
         print(scheduler.format_result(result))
         self.record_run(result)
+
+    def cmd_sync(self, args):
+        # Concept: Lecture 8 and 9, ch. 5 - synchronization demos with real threads, locks and semaphores
+        usage = "sync <race|bounded-buffer|philosophers> [threads] [seconds]"
+        check_arg_count(args, 1, 3, usage)
+        problem = args[0].lower()
+        if problem == "race":
+            check_arg_count(args, 1, 2, "sync race [threads]")
+            threads = 2
+            if len(args) >= 2:
+                threads = parse_int(args[1], "threads", 1, 8)
+            sync_lab.race_demo(threads)
+        elif problem == "bounded-buffer":
+            pairs = 2
+            seconds = 3
+            if len(args) >= 2:
+                pairs = parse_int(args[1], "threads (producer/consumer pairs)", 1, 10)
+            if len(args) == 3:
+                seconds = parse_int(args[2], "seconds", 1, 60)
+            sync_lab.bounded_buffer_demo(pairs, seconds)
+        elif problem == "philosophers":
+            count = 5
+            seconds = 3
+            if len(args) >= 2:
+                count = parse_int(args[1], "philosophers", 2, 20)
+            if len(args) == 3:
+                seconds = parse_int(args[2], "seconds", 1, 60)
+            sync_lab.philosophers_demo(count, seconds)
+        else:
+            raise ShellError(50, "'" + args[0] + "', choose race, bounded-buffer or philosophers")
 
     def record_run(self, result):
         """Copy the outcome of a run back into the process table, so ps shows it."""

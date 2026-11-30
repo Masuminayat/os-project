@@ -1,0 +1,7 @@
+# Phase 5 demo: synchronization lab with real threads (M2)
+sync race
+sync bounded-buffer 2 2
+sync philosophers 5 2
+sync juggling
+sync philosophers 1
+exit
