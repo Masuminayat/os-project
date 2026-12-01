@@ -6,6 +6,7 @@ It reads one command, runs it, prints the result and shows the prompt again.
 
 import os
 
+from minios import banker
 from minios import pcb
 from minios import scheduler
 from minios import sync_lab
@@ -25,6 +26,7 @@ ERROR_CODES = {
     31: "no such process",
     40: "unknown scheduling algorithm",
     50: "unknown synchronization problem",
+    60: "no Banker's data loaded",
     99: "internal error",
 }
 
@@ -89,6 +91,7 @@ class MiniShell:
         # Concept: Lecture 4, ch. 3 - the OS keeps one process table; the shell is the user interface to it
         self.seed = seed
         self.table = pcb.ProcessTable()
+        self.banker_state = None
         self.running = True
 
         # command name -> (method, usage text, short description)
@@ -102,6 +105,8 @@ class MiniShell:
                       "run a CPU scheduling algorithm on the process table")
         self.register("sync", self.cmd_sync, "sync <race|bounded-buffer|philosophers> [threads] [seconds]",
                       "run a real multithreaded synchronization demo")
+        self.register("bankers", self.cmd_bankers, "bankers <file>", "load Banker's data, print Need and SAFE/UNSAFE")
+        self.register("request", self.cmd_request, "request <pid> <r1 r2 ...>", "Banker's resource-request algorithm")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -280,6 +285,38 @@ class MiniShell:
         else:
             raise ShellError(50, "'" + args[0] + "', choose race, bounded-buffer or philosophers")
 
+    def cmd_bankers(self, args):
+        if len(args) == 0:
+            raise ShellError(11, "usage: bankers <file>")
+        path = find_file(" ".join(args))
+        try:
+            state = banker.read_banker_file(path)
+        except ValueError as error:
+            raise ShellError(21, str(error))
+        except OSError as error:
+            raise ShellError(21, "cannot read file: " + str(error))
+        self.banker_state = state
+        print(banker.format_need(state))
+        print(banker.format_safety(state))
+
+    def cmd_request(self, args):
+        # Concept: Lecture 10-11, ch. 7 - a process asks the Banker for resources
+        if self.banker_state is None:
+            raise ShellError(60, "use bankers <file> first")
+        m = self.banker_state.resource_count()
+        if len(args) != m + 1:
+            raise ShellError(11, "usage: request <pid> <" + str(m) + " numbers>")
+        pid_text = args[0]
+        if pid_text.upper().startswith("P"):
+            pid_text = pid_text[1:]          # accept both 1 and P1
+        pid = parse_int(pid_text, "pid", 0)
+        if pid >= self.banker_state.process_count():
+            raise ShellError(31, "P" + str(pid) + " is not in the Banker's data")
+        request = []
+        for text in args[1:]:
+            request.append(parse_int(text, "request", 0))
+        print(banker.request_resources(self.banker_state, pid, request))
+
     def record_run(self, result):
         """Copy the outcome of a run back into the process table, so ps shows it."""
         for finished in result.processes:
@@ -292,7 +329,8 @@ class MiniShell:
     def cmd_reset(self, args):
         check_arg_count(args, 0, 0, "reset")
         self.table.clear()
-        print("Reset: process table cleared.")
+        self.banker_state = None
+        print("Reset: process table and Banker's data cleared.")
 
     def cmd_exit(self, args):
         check_arg_count(args, 0, 0, "exit")
