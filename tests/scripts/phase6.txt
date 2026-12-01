@@ -1,0 +1,21 @@
+# Phase 6 demo: Banker's algorithm (M3) and contiguous memory (M4)
+bankers workloads/bankers.txt
+request 1 1 0 2
+request 4 3 3 0
+request 0 0 2 0
+request 3 0 2 0
+mem init 1000
+malloc 1 100 first
+malloc 2 300 first
+malloc 3 200 first
+malloc 4 150 first
+free 2
+free 4
+mem
+malloc 5 120 best
+malloc 6 120 worst
+malloc 7 100 first
+mem
+malloc 8 300 first
+free 9
+exit

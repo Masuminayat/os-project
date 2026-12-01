@@ -111,8 +111,9 @@ class MiniShell:
                       "run a real multithreaded synchronization demo")
         self.register("bankers", self.cmd_bankers, "bankers <file>", "load Banker's data, print Need and SAFE/UNSAFE")
         self.register("request", self.cmd_request, "request <pid> <r1 r2 ...>", "Banker's resource-request algorithm")
-        self.register("mem", self.cmd_mem, "mem init <KB>", "create a memory of the given size")
+        self.register("mem", self.cmd_mem, "mem [init <KB>]", "create memory, or print the memory map and fragmentation")
         self.register("malloc", self.cmd_malloc, "malloc <pid> <KB> <first|best|worst>", "allocate a contiguous block")
+        self.register("free", self.cmd_free, "free <pid>", "release a process's memory block")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -324,6 +325,11 @@ class MiniShell:
         print(banker.request_resources(self.banker_state, pid, request))
 
     def cmd_mem(self, args):
+        if len(args) == 0:
+            if self.memory is None:
+                raise ShellError(70, "use mem init <KB> first")
+            print(self.memory.format_map())
+            return
         check_arg_count(args, 2, 2, "mem init <KB>")
         if args[0].lower() != "init":
             raise ShellError(11, "usage: mem init <KB>")
@@ -352,6 +358,18 @@ class MiniShell:
             return
         print("ALLOCATED pid " + str(pid) + ": " + str(size) + " KB at " + str(block.start) + "-"
               + str(block.end()) + " (" + strategy + " fit)")
+
+    def cmd_free(self, args):
+        check_arg_count(args, 1, 1, "free <pid>")
+        if self.memory is None:
+            raise ShellError(70, "use mem init <KB> first")
+        pid = parse_int(args[0], "pid", 1)
+        block = self.memory.block_of(pid)
+        if block is None:
+            raise ShellError(71, "pid " + str(pid) + " has no memory block")
+        start = block.start
+        size = self.memory.free(pid)
+        print("FREED pid " + str(pid) + ": " + str(size) + " KB at " + str(start) + "-" + str(start + size))
 
     def record_run(self, result):
         """Copy the outcome of a run back into the process table, so ps shows it."""

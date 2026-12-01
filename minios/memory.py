@@ -96,3 +96,40 @@ class ContiguousMemory:
             if hole.size > largest:
                 largest = hole.size
         return largest
+
+    def free(self, pid):
+        """Release pid's block and merge it with neighbouring holes. Returns the freed size."""
+        # Concept: Lecture 12, ch. 8 - releasing a partition and coalescing adjacent holes
+        block = self.block_of(pid)
+        if block is None:
+            raise ValueError("pid " + str(pid) + " has no block")
+        freed = block.size
+        block.owner = None                       # the block becomes a hole
+        # Coalesce: walk the list and merge every pair of neighbouring holes.
+        merged = []
+        for current in self.blocks:
+            if len(merged) > 0 and merged[-1].is_hole() and current.is_hole():
+                merged[-1].size = merged[-1].size + current.size
+            else:
+                merged.append(current)
+        self.blocks = merged
+        return freed
+
+    def external_fragmentation(self):
+        """The brief's definition: the sum of all holes (KB)."""
+        return self.total_free()
+
+    def format_map(self):
+        """The memory map, one line per block, then the fragmentation report."""
+        lines = ["MEMORY MAP (" + str(self.size) + " KB)", "START".ljust(8) + "END".ljust(8) + "SIZE".ljust(8) + "OWNER"]
+        for block in self.blocks:
+            if block.is_hole():
+                owner = "FREE"
+            else:
+                owner = "P" + str(block.owner)
+            lines.append(str(block.start).ljust(8) + str(block.end()).ljust(8) + str(block.size).ljust(8) + owner)
+        used = self.size - self.total_free()
+        lines.append("USED=" + str(used) + " KB FREE=" + str(self.total_free()) + " KB HOLES=" + str(len(self.holes())))
+        lines.append("EXTERNAL_FRAGMENTATION=" + str(self.external_fragmentation()) + " KB LARGEST_HOLE="
+                     + str(self.largest_hole()) + " KB")
+        return "\n".join(lines)
