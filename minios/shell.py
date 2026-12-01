@@ -7,6 +7,7 @@ It reads one command, runs it, prints the result and shows the prompt again.
 import os
 
 from minios import banker
+from minios import memory
 from minios import pcb
 from minios import scheduler
 from minios import sync_lab
@@ -27,6 +28,8 @@ ERROR_CODES = {
     40: "unknown scheduling algorithm",
     50: "unknown synchronization problem",
     60: "no Banker's data loaded",
+    70: "memory not initialised",
+    71: "memory request rejected",
     99: "internal error",
 }
 
@@ -92,6 +95,7 @@ class MiniShell:
         self.seed = seed
         self.table = pcb.ProcessTable()
         self.banker_state = None
+        self.memory = None
         self.running = True
 
         # command name -> (method, usage text, short description)
@@ -107,6 +111,8 @@ class MiniShell:
                       "run a real multithreaded synchronization demo")
         self.register("bankers", self.cmd_bankers, "bankers <file>", "load Banker's data, print Need and SAFE/UNSAFE")
         self.register("request", self.cmd_request, "request <pid> <r1 r2 ...>", "Banker's resource-request algorithm")
+        self.register("mem", self.cmd_mem, "mem init <KB>", "create a memory of the given size")
+        self.register("malloc", self.cmd_malloc, "malloc <pid> <KB> <first|best|worst>", "allocate a contiguous block")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -317,6 +323,36 @@ class MiniShell:
             request.append(parse_int(text, "request", 0))
         print(banker.request_resources(self.banker_state, pid, request))
 
+    def cmd_mem(self, args):
+        check_arg_count(args, 2, 2, "mem init <KB>")
+        if args[0].lower() != "init":
+            raise ShellError(11, "usage: mem init <KB>")
+        size = parse_int(args[1], "memory size (KB)", 1)
+        self.memory = memory.ContiguousMemory(size)
+        print("Memory initialised: " + str(size) + " KB, one hole 0-" + str(size))
+
+    def cmd_malloc(self, args):
+        # Concept: Lecture 12, ch. 8 - contiguous allocation; a failure with enough total free memory is external fragmentation
+        check_arg_count(args, 3, 3, "malloc <pid> <KB> <first|best|worst>")
+        if self.memory is None:
+            raise ShellError(70, "use mem init <KB> first")
+        pid = parse_int(args[0], "pid", 1)
+        size = parse_int(args[1], "size (KB)", 1)
+        strategy = args[2].lower()
+        if strategy not in memory.STRATEGIES:
+            raise ShellError(13, "strategy must be first, best or worst")
+        if self.memory.block_of(pid) is not None:
+            raise ShellError(71, "pid " + str(pid) + " already has a block, free it first")
+        block = self.memory.allocate(pid, size, strategy)
+        if block is None:
+            message = "FAILED: no hole of " + str(size) + " KB (largest hole " + str(self.memory.largest_hole()) + " KB"
+            if self.memory.total_free() >= size:
+                message = message + ", total free " + str(self.memory.total_free()) + " KB: external fragmentation"
+            print(message + ")")
+            return
+        print("ALLOCATED pid " + str(pid) + ": " + str(size) + " KB at " + str(block.start) + "-"
+              + str(block.end()) + " (" + strategy + " fit)")
+
     def record_run(self, result):
         """Copy the outcome of a run back into the process table, so ps shows it."""
         for finished in result.processes:
@@ -330,7 +366,8 @@ class MiniShell:
         check_arg_count(args, 0, 0, "reset")
         self.table.clear()
         self.banker_state = None
-        print("Reset: process table and Banker's data cleared.")
+        self.memory = None
+        print("Reset: process table, Banker's data and memory cleared.")
 
     def cmd_exit(self, args):
         check_arg_count(args, 0, 0, "exit")
