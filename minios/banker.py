@@ -168,3 +168,33 @@ def format_safety(state):
     if safe:
         return "SAFE: " + ",".join(sequence)
     return "UNSAFE"
+
+
+GRANTED = "GRANTED"
+DENIED_NEED = "DENIED (exceeds need)"
+DENIED_AVAILABLE = "DENIED (insufficient available)"
+DENIED_UNSAFE = "DENIED (unsafe state)"
+
+
+def request_resources(state, pid, request):
+    """Resource-request algorithm for process P<pid>. Changes state only if GRANTED."""
+    # Concept: Lecture 10-11, ch. 7 - Banker's resource-request algorithm
+    need = state.need()
+    # 1. A process may not ask for more than it said it could ever need.
+    if not vector_fits(request, need[pid]):
+        return DENIED_NEED
+    # 2. If the resources are not free right now, the process has to wait.
+    if not vector_fits(request, state.available):
+        return DENIED_AVAILABLE
+    # 3. Pretend to allocate:  Available -= Request, Allocation_i += Request (Need_i -= Request).
+    for j in range(state.resource_count()):
+        state.available[j] = state.available[j] - request[j]
+        state.allocation[pid][j] = state.allocation[pid][j] + request[j]
+    safe, sequence = safety_check(state)
+    if safe:
+        return GRANTED
+    # Unsafe: roll the pretend allocation back, the process must wait.
+    for j in range(state.resource_count()):
+        state.available[j] = state.available[j] + request[j]
+        state.allocation[pid][j] = state.allocation[pid][j] - request[j]
+    return DENIED_UNSAFE
