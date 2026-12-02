@@ -30,6 +30,7 @@ ERROR_CODES = {
     60: "no Banker's data loaded",
     70: "memory not initialised",
     71: "memory request rejected",
+    72: "no page table for this pid",
     99: "internal error",
 }
 
@@ -96,6 +97,8 @@ class MiniShell:
         self.table = pcb.ProcessTable()
         self.banker_state = None
         self.memory = None
+        self.page_size = 4096       # bytes; change with pagesize
+        self.page_tables = {}       # pid -> list of frame numbers
         self.running = True
 
         # command name -> (method, usage text, short description)
@@ -114,6 +117,9 @@ class MiniShell:
         self.register("mem", self.cmd_mem, "mem [init <KB>]", "create memory, or print the memory map and fragmentation")
         self.register("malloc", self.cmd_malloc, "malloc <pid> <KB> <first|best|worst>", "allocate a contiguous block")
         self.register("free", self.cmd_free, "free <pid>", "release a process's memory block")
+        self.register("pagesize", self.cmd_pagesize, "pagesize <bytes>", "set the page size (default 4096)")
+        self.register("pagetable", self.cmd_pagetable, "pagetable <pid> <f0 f1 ...>", "define a page table (page i -> frame fi)")
+        self.register("translate", self.cmd_translate, "translate <pid> <logical>", "translate a logical address")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -371,6 +377,29 @@ class MiniShell:
         size = self.memory.free(pid)
         print("FREED pid " + str(pid) + ": " + str(size) + " KB at " + str(start) + "-" + str(start + size))
 
+    def cmd_pagesize(self, args):
+        check_arg_count(args, 1, 1, "pagesize <bytes>")
+        self.page_size = parse_int(args[0], "page size", 1)
+        print("Page size set to " + str(self.page_size) + " bytes")
+
+    def cmd_pagetable(self, args):
+        if len(args) < 2:
+            raise ShellError(11, "usage: pagetable <pid> <f0 f1 ...>")
+        pid = parse_int(args[0], "pid", 1)
+        frames = []
+        for text in args[1:]:
+            frames.append(parse_int(text, "frame", 0))
+        self.page_tables[pid] = frames
+        print("Page table for pid " + str(pid) + ": " + str(len(frames)) + " pages, frames " + " ".join(args[1:]))
+
+    def cmd_translate(self, args):
+        check_arg_count(args, 2, 2, "translate <pid> <logical>")
+        pid = parse_int(args[0], "pid", 1)
+        logical = parse_int(args[1], "logical address", 0)
+        if pid not in self.page_tables:
+            raise ShellError(72, "use pagetable " + str(pid) + " <f0 f1 ...> first")
+        print(memory.format_translation(self.page_size, self.page_tables[pid], logical))
+
     def record_run(self, result):
         """Copy the outcome of a run back into the process table, so ps shows it."""
         for finished in result.processes:
@@ -385,7 +414,9 @@ class MiniShell:
         self.table.clear()
         self.banker_state = None
         self.memory = None
-        print("Reset: process table, Banker's data and memory cleared.")
+        self.page_size = 4096
+        self.page_tables = {}
+        print("Reset: process table, Banker's data, memory and page tables cleared.")
 
     def cmd_exit(self, args):
         check_arg_count(args, 0, 0, "exit")

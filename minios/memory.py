@@ -133,3 +133,31 @@ class ContiguousMemory:
         lines.append("EXTERNAL_FRAGMENTATION=" + str(self.external_fragmentation()) + " KB LARGEST_HOLE="
                      + str(self.largest_hole()) + " KB")
         return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- paging
+
+def translate(page_size, page_table, logical):
+    """Logical address -> (page, offset, frame, physical), or None if the page is not in the table.
+
+    Lecture 13, ch. 8 - paging: the logical address is split into a page number
+    p = logical // page size and an offset d = logical % page size. The page
+    table maps p to a frame f, and the physical address is f * page size + d.
+    """
+    page = logical // page_size
+    offset = logical % page_size
+    if page >= len(page_table):
+        return None                      # beyond the page table: invalid address
+    frame = page_table[page]
+    physical = frame * page_size + offset
+    return page, offset, frame, physical
+
+
+def format_translation(page_size, page_table, logical):
+    """PAGE=<p> OFFSET=<o> FRAME=<f> PHYSICAL=<addr>   or   INVALID: page beyond page table"""
+    result = translate(page_size, page_table, logical)
+    if result is None:
+        return "INVALID: page beyond page table"
+    page, offset, frame, physical = result
+    return ("PAGE=" + str(page) + " OFFSET=" + str(offset) + " FRAME=" + str(frame)
+            + " PHYSICAL=" + str(physical))
