@@ -1,0 +1,10 @@
+# Phase 7 demo: paging (M4) and the Ubuntu probe (M5)
+pagesize 4096
+pagetable 1 5 2 7 1
+translate 1 9000
+translate 1 16400
+translate 1 0
+translate 2 100
+pagesize 0
+probe
+exit

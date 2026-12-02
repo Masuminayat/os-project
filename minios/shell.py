@@ -9,6 +9,7 @@ import os
 from minios import banker
 from minios import memory
 from minios import pcb
+from minios import probe
 from minios import scheduler
 from minios import sync_lab
 
@@ -31,6 +32,7 @@ ERROR_CODES = {
     70: "memory not initialised",
     71: "memory request rejected",
     72: "no page table for this pid",
+    80: "probe not supported on this system",
     99: "internal error",
 }
 
@@ -120,6 +122,7 @@ class MiniShell:
         self.register("pagesize", self.cmd_pagesize, "pagesize <bytes>", "set the page size (default 4096)")
         self.register("pagetable", self.cmd_pagetable, "pagetable <pid> <f0 f1 ...>", "define a page table (page i -> frame fi)")
         self.register("translate", self.cmd_translate, "translate <pid> <logical>", "translate a logical address")
+        self.register("probe", self.cmd_probe, "probe [runs]", "Linux experiment: real children, nice, taskset, /proc")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -399,6 +402,16 @@ class MiniShell:
         if pid not in self.page_tables:
             raise ShellError(72, "use pagetable " + str(pid) + " <f0 f1 ...> first")
         print(memory.format_translation(self.page_size, self.page_tables[pid], logical))
+
+    def cmd_probe(self, args):
+        check_arg_count(args, 0, 1, "probe [runs]")
+        runs = 1
+        if len(args) == 1:
+            runs = parse_int(args[0], "runs", 1, 10)
+        reason = probe.unsupported_reason()
+        if reason is not None:
+            raise ShellError(80, reason)
+        probe.run_probe(runs)
 
     def record_run(self, result):
         """Copy the outcome of a run back into the process table, so ps shows it."""
