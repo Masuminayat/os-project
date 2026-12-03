@@ -1,0 +1,5 @@
+# Phase 8 demo: benchmark (M6); then run: python3 analysis.py
+bench
+bench 0
+spawn huge 0 2000000 1
+exit

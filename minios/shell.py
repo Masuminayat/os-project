@@ -241,8 +241,8 @@ class MiniShell:
         name = args[0]
         if "," in name:
             raise ShellError(13, "name must not contain a comma")
-        arrival = parse_int(args[1], "arrival", 0)
-        burst = parse_int(args[2], "burst", 1)
+        arrival = parse_int(args[1], "arrival", 0, pcb.MAX_TICKS)
+        burst = parse_int(args[2], "burst", 1, pcb.MAX_TICKS)
         priority = parse_int(args[3], "priority", 0)
         process = self.table.spawn(name, arrival, burst, priority)
         print("Spawned " + process.name + " with pid " + str(process.pid))

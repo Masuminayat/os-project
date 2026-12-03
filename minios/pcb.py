@@ -17,6 +17,10 @@ TERMINATED = "TERMINATED"
 
 ALL_STATES = [NEW, READY, RUNNING, WAITING, TERMINATED]
 
+# Largest arrival or burst we accept. The scheduler simulates every tick, so a
+# huge number would make it run for hours instead of failing cleanly.
+MAX_TICKS = 1000000
+
 # The legal state changes (the arrows of the state diagram).
 # A process can also be killed while it is alive, so TERMINATED can be
 # reached from every state except TERMINATED itself.
@@ -38,10 +42,10 @@ class PCB:
             raise ValueError("pid must be 1 or more")
         if name == "":
             raise ValueError("name must not be empty")
-        if arrival < 0:
-            raise ValueError("arrival must be 0 or more")
-        if burst < 1:
-            raise ValueError("burst must be 1 or more")
+        if arrival < 0 or arrival > MAX_TICKS:
+            raise ValueError("arrival must be between 0 and " + str(MAX_TICKS))
+        if burst < 1 or burst > MAX_TICKS:
+            raise ValueError("burst must be between 1 and " + str(MAX_TICKS))
         if priority < 0:
             raise ValueError("priority must be 0 or more")
 
