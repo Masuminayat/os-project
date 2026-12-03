@@ -7,6 +7,7 @@ It reads one command, runs it, prints the result and shows the prompt again.
 import os
 
 from minios import banker
+from minios import bench
 from minios import memory
 from minios import pcb
 from minios import probe
@@ -123,6 +124,7 @@ class MiniShell:
         self.register("pagetable", self.cmd_pagetable, "pagetable <pid> <f0 f1 ...>", "define a page table (page i -> frame fi)")
         self.register("translate", self.cmd_translate, "translate <pid> <logical>", "translate a logical address")
         self.register("probe", self.cmd_probe, "probe [runs]", "Linux experiment: real children, nice, taskset, /proc")
+        self.register("bench", self.cmd_bench, "bench [seeds]", "benchmark all algorithms, write results/bench.csv")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -412,6 +414,22 @@ class MiniShell:
         if reason is not None:
             raise ShellError(80, reason)
         probe.run_probe(runs)
+
+    def cmd_bench(self, args):
+        check_arg_count(args, 0, 1, "bench [seeds]")
+        seeds = 10
+        if len(args) == 1:
+            seeds = parse_int(args[0], "seeds", 1, 100)
+        base_seed = 1
+        if self.seed is not None:
+            base_seed = self.seed            # --seed N moves the whole seed range
+        path = os.path.join("results", "bench.csv")
+        print("bench: 3 workloads x " + str(seeds) + " seeds (" + str(base_seed) + ".."
+              + str(base_seed + seeds - 1) + ") x 5 algorithms, RR quanta 1 2 4 8 16")
+        rows = bench.run_bench(seeds, base_seed, path)
+        for line in bench.summary_lines(rows):
+            print(line)
+        print("Wrote " + str(len(rows)) + " rows to " + path)
 
     def record_run(self, result):
         """Copy the outcome of a run back into the process table, so ps shows it."""
