@@ -32,8 +32,10 @@ echoed after `minios> ` and run. `exit` stops the script.
 | `help` / `help errors` | list all commands / list all ERR codes |
 | `load <file>` | load a workload CSV (looks in the current folder, then in `workloads/`); replaces the table |
 | `ps` | print the process table (PID, NAME, STATE, ARRIVAL, BURST, REMAINING, PRIORITY, FIRST_RUN, FINISH) |
+| `ps --tree` | (Stretch) the parent/child tree, drawn like `pstree` |
+| `fork <pid>` | (Stretch) create a child that duplicates pid (same burst and priority), named `<parent>.<n>` |
 | `spawn <name> <arrival> <burst> <priority>` | create a process; its pid is the largest pid + 1 |
-| `kill <pid>` | terminate a process and remove it from the table |
+| `kill <pid>` | terminate a process and remove it from the table; its children are terminated too (cascading termination) |
 | `reset` | clear the process table, Banker's data, memory and page tables |
 | `exit` | leave MiniOS |
 
@@ -81,12 +83,15 @@ Stretch options:
 | `sync race [threads]` | 2 threads x 1,000,000 increments: first without a lock (wrong total, lost updates), then with a `Lock` (correct total) |
 | `sync bounded-buffer [threads] [seconds]` | `threads` producers and `threads` consumers (default 2, 3 s) on a buffer of 5, using one mutex and two semaphores |
 | `sync philosophers [N] [seconds]` | N dining philosophers (default 5, 3 s); forks are taken in increasing order, so no deadlock; prints meals per philosopher |
+| `sync readers-writers [readers] [seconds]` | (Stretch) `readers` readers (default 3) and 2 writers share data; many readers may read together, a writer is alone; writer priority: a waiting writer stops new readers. Prints reads, writes, `violations=0` and average waits |
+| `sync philosophers [N] [timeout] --deadlock` | (Stretch) everyone takes the LEFT fork first, so they deadlock; a watchdog sees no meal for `timeout` s (default 2), builds the wait-for graph, prints `WAIT-FOR CYCLE: Phil0 -> Phil1 -> ... -> Phil0`, then aborts the threads so all forks are released |
 
 ### M3 Deadlock (Banker's algorithm)
 
 | Command | Output |
 |---|---|
 | `bankers <file>` | the Need matrix, then `SAFE: P1,P3,P4,P0,P2` or `UNSAFE` |
+| `detect <file>` | (Stretch) deadlock detection algorithm on `available` (or `total`), `allocation` and `request` matrices: prints `NO DEADLOCK: ...` or `DEADLOCKED: P1,P2,...`, then the wait-for graph and any `CYCLE:`. Examples: `workloads/detect_safe.txt`, `detect_deadlock.txt`, `detect_lab12.txt` |
 | `request <pid> <r1 r2 ...>` | `GRANTED`, `DENIED (exceeds need)`, `DENIED (insufficient available)` or `DENIED (unsafe state)` |
 
 Processes are numbered P0, P1, ... in file order; `request` accepts `1` or `P1`. File format: see

@@ -18,7 +18,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="minios", description="MiniOS operating-system simulator")
     parser.add_argument("--script", help="run the commands in this file, then exit")
     parser.add_argument("--seed", type=int, help="random seed for reproducible results")
-    parser.add_argument("command", nargs="*", help="one command to run, then exit (e.g. probe)")
+    # REMAINDER: everything after the command name belongs to the command (e.g. --deadlock).
+    parser.add_argument("command", nargs=argparse.REMAINDER, help="one command to run, then exit (e.g. probe)")
     options = parser.parse_args(argv)
 
     if options.seed is not None:

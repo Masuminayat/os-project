@@ -268,3 +268,253 @@ def philosophers_demo(count=5, seconds=3, log=None):
     else:
         print("DEADLOCK SUSPECTED: still blocked: " + ", ".join(stuck))
     return meals
+
+
+# ---------------------------------------------------------------- deadlock on purpose (Stretch)
+
+class ForkTable:
+    """Who holds each fork and which fork each philosopher waits for (the resource-allocation data)."""
+
+    def __init__(self, count):
+        self.lock = threading.Lock()
+        self.holder = [None] * count        # fork -> philosopher holding it
+        self.waiting_for = [None] * count   # philosopher -> fork it is waiting for
+        self.meals = [0] * count
+
+
+def greedy_philosopher(number, forks, table, abort, log):
+    """Always LEFT fork first, then RIGHT: all four deadlock conditions can now hold."""
+    # Concept: Lecture 10-11, ch. 7 - deadlock: mutual exclusion, hold and wait, no pre-emption, circular wait
+    count = len(forks)
+    left = number
+    right = (number + 1) % count
+    name = "Phil" + str(number)
+    while not abort.is_set():
+        forks[left].acquire()
+        with table.lock:
+            table.holder[left] = number
+        log.log(name + " picks up left fork " + str(left))
+        time.sleep(0.2)                      # hold it: by now every neighbour has its left fork too
+        with table.lock:
+            table.waiting_for[number] = right
+        log.log(name + " waits for right fork " + str(right))
+        got_right = False
+        while not got_right and not abort.is_set():
+            got_right = forks[right].acquire(timeout=0.1)   # blocks; the timeout only lets us see abort
+        ate = False
+        with table.lock:
+            table.waiting_for[number] = None
+            if got_right and not abort.is_set():   # after an abort nobody eats any more
+                table.holder[right] = number
+                table.meals[number] = table.meals[number] + 1
+                ate = True
+        if ate:
+            log.log(name + " eats")
+            time.sleep(0.05)
+            with table.lock:
+                table.holder[right] = None
+        if got_right:
+            forks[right].release()
+        with table.lock:
+            table.holder[left] = None
+        forks[left].release()                # recovery path: give the fork back when aborted
+
+
+def wait_for_graph(table):
+    """Edges Pi -> Pj: philosopher i waits for a fork that philosopher j holds."""
+    edges = {}
+    with table.lock:
+        for number in range(len(table.waiting_for)):
+            fork = table.waiting_for[number]
+            if fork is not None and table.holder[fork] is not None:
+                edges[number] = table.holder[fork]
+    return edges
+
+
+def find_cycle(edges):
+    """Follow the wait-for edges from every node; return the first cycle as a list, or []."""
+    # Concept: Lecture 10-11, ch. 7 - a cycle in the wait-for graph means deadlock (single-instance resources)
+    for start in edges:
+        path = [start]
+        node = start
+        while node in edges:
+            node = edges[node]
+            if node in path:
+                return path[path.index(node):]   # the part of the path that loops back
+            path.append(node)
+    return []
+
+
+def deadlock_demo(count=5, timeout=2, log=None):
+    """Let the philosophers deadlock, detect it with a watchdog, print the cycle, then recover."""
+    # Concept: Lecture 10-11, ch. 7 - deadlock detection with a timeout watchdog and a wait-for graph
+    if log is None:
+        log = EventLog()
+    forks = []
+    for _ in range(count):
+        forks.append(threading.Lock())
+    table = ForkTable(count)
+    abort = threading.Event()
+    print("DEADLOCK DEMO: " + str(count) + " philosophers, everyone takes the LEFT fork first; watchdog timeout "
+          + str(timeout) + " s")
+    threads = []
+    for number in range(count):
+        threads.append(threading.Thread(target=greedy_philosopher, args=(number, forks, table, abort, log), daemon=True))
+    for worker in threads:
+        worker.start()
+
+    # Watchdog: if no meal happens for `timeout` seconds, inspect the wait-for graph.
+    start = time.perf_counter()
+    last_meals = -1
+    last_progress = start
+    cycle = []
+    while len(cycle) == 0 and time.perf_counter() - start < timeout + 10:
+        abort.wait(0.1)
+        with table.lock:
+            meals_now = sum(table.meals)
+        if meals_now != last_meals:
+            last_meals = meals_now
+            last_progress = time.perf_counter()
+        elif time.perf_counter() - last_progress >= timeout:
+            cycle = find_cycle(wait_for_graph(table))
+
+    if len(cycle) == 0:
+        print("NO DEADLOCK DETECTED (meals eaten: " + str(last_meals) + ")")
+    else:
+        names = []
+        for number in cycle + [cycle[0]]:
+            names.append("Phil" + str(number))
+        print("DEADLOCK DETECTED: no progress for " + str(timeout) + " s")
+        print("WAIT-FOR CYCLE: " + " -> ".join(names))
+        for number in cycle:
+            fork = table.waiting_for[number]
+            print("  Phil" + str(number) + " holds fork " + str(number) + ", waits for fork " + str(fork)
+                  + " held by Phil" + str(table.holder[fork]))
+    abort.set()                              # recovery: everyone drops their forks
+    for worker in threads:
+        worker.join(timeout=5)
+    print("RECOVERY: watchdog aborted the philosophers, all forks released")
+    return cycle
+
+
+# ---------------------------------------------------------------- readers-writers (Stretch)
+
+class ReadersWriters:
+    """Shared data with many readers OR one writer; writers have priority (2nd readers-writers problem)."""
+
+    def __init__(self, log):
+        # Concept: Textbook ch. 5 - readers-writers: counters, mutexes and two semaphores (read_try, resource)
+        self.log = log
+        self.data = 0
+        self.read_count = 0
+        self.write_count = 0
+        self.read_count_mutex = threading.Lock()
+        self.write_count_mutex = threading.Lock()
+        self.read_try = threading.Semaphore(1)   # gate for readers; a waiting writer closes it
+        self.resource = threading.Semaphore(1)   # the data: held by one writer or by the readers as a group
+        # Bookkeeping only, to PROVE the rules were never broken.
+        self.check = threading.Lock()
+        self.active_readers = 0
+        self.active_writers = 0
+        self.max_readers = 0
+        self.violations = 0
+        self.reader_waits = []
+        self.writer_waits = []
+
+    def start_read(self):
+        asked = time.perf_counter()
+        self.read_try.acquire()                  # blocked while a writer is waiting or writing
+        with self.read_count_mutex:
+            self.read_count = self.read_count + 1
+            if self.read_count == 1:
+                self.resource.acquire()          # the first reader locks the writers out
+        self.read_try.release()
+        with self.check:
+            if self.active_writers > 0:
+                self.violations = self.violations + 1
+            self.active_readers = self.active_readers + 1
+            self.max_readers = max(self.max_readers, self.active_readers)
+            self.reader_waits.append(time.perf_counter() - asked)
+            return self.active_readers
+
+    def end_read(self):
+        with self.check:
+            self.active_readers = self.active_readers - 1
+        with self.read_count_mutex:
+            self.read_count = self.read_count - 1
+            if self.read_count == 0:
+                self.resource.release()          # the last reader lets writers in
+
+    def start_write(self):
+        asked = time.perf_counter()
+        with self.write_count_mutex:
+            self.write_count = self.write_count + 1
+            if self.write_count == 1:
+                self.read_try.acquire()          # the first waiting writer stops NEW readers (writer priority)
+        self.resource.acquire()                  # wait until current readers/writer are done
+        with self.check:
+            if self.active_readers > 0 or self.active_writers > 0:
+                self.violations = self.violations + 1
+            self.active_writers = self.active_writers + 1
+            self.writer_waits.append(time.perf_counter() - asked)
+
+    def end_write(self):
+        with self.check:
+            self.active_writers = self.active_writers - 1
+        self.resource.release()
+        with self.write_count_mutex:
+            self.write_count = self.write_count - 1
+            if self.write_count == 0:
+                self.read_try.release()          # no writer waiting any more: readers may come in
+
+
+def reader(shared, name, stop):
+    while not stop.is_set():
+        time.sleep(random.uniform(0.05, 0.2))
+        inside = shared.start_read()
+        shared.log.log(name + " reads value " + str(shared.data) + "  (readers inside: " + str(inside) + ")")
+        time.sleep(random.uniform(0.05, 0.1))   # reading
+        shared.end_read()
+
+
+def writer(shared, name, stop):
+    while not stop.is_set():
+        time.sleep(random.uniform(0.1, 0.3))
+        shared.start_write()
+        shared.data = shared.data + 1
+        shared.log.log(name + " WRITES value " + str(shared.data) + "  (alone)")
+        time.sleep(random.uniform(0.05, 0.1))   # writing
+        shared.end_write()
+
+
+def average_ms(values):
+    if len(values) == 0:
+        return 0.0
+    return 1000.0 * sum(values) / len(values)
+
+
+def readers_writers_demo(readers=3, writers=2, seconds=3, log=None):
+    """Run readers and writers on shared data, then check that the rules always held."""
+    # Concept: Textbook ch. 5 (no slide in our set) - readers-writers problem with writer priority, semaphores
+    if log is None:
+        log = EventLog()
+    shared = ReadersWriters(log)
+    stop = threading.Event()
+    print("READERS-WRITERS (writer priority): " + str(readers) + " readers, " + str(writers)
+          + " writers, " + str(seconds) + " s")
+    threads = []
+    for number in range(1, readers + 1):
+        threads.append(threading.Thread(target=reader, args=(shared, "Reader" + str(number), stop)))
+    for number in range(1, writers + 1):
+        threads.append(threading.Thread(target=writer, args=(shared, "Writer" + str(number), stop)))
+    for worker in threads:
+        worker.start()
+    stop.wait(seconds)
+    stop.set()
+    for worker in threads:
+        worker.join()
+    print("RESULT: reads=" + str(len(shared.reader_waits)) + " writes=" + str(len(shared.writer_waits))
+          + " max_readers_together=" + str(shared.max_readers) + " violations=" + str(shared.violations))
+    print("AVERAGE WAIT: readers {:.1f} ms, writers {:.1f} ms".format(
+        average_ms(shared.reader_waits), average_ms(shared.writer_waits)))
+    return shared

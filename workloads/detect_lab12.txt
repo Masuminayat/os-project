@@ -1,0 +1,10 @@
+# Lab 12 research-server case: resources GPU, DB connection, dataset lock
+total 1 1 1
+allocation
+1 0 1
+0 1 0
+0 0 0
+request
+0 1 0
+1 0 1
+0 0 0

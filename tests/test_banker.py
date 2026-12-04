@@ -71,3 +71,36 @@ def test_bankers_and_request_commands(capsys):
     assert "GRANTED" in out
     assert "ERR 11: " in out
     assert "ERR 31: " in out
+
+
+def test_detection_textbook_example_has_no_deadlock():
+    available, allocation, request = banker.read_detection_file("workloads/detect_safe.txt")
+    order, deadlocked = banker.detect_deadlock(available, allocation, request)
+    assert deadlocked == []
+    assert len(order) == 5
+
+
+def test_detection_finds_deadlocked_processes_after_extra_request():
+    available, allocation, request = banker.read_detection_file("workloads/detect_deadlock.txt")
+    order, deadlocked = banker.detect_deadlock(available, allocation, request)
+    assert order == ["P0"]
+    assert deadlocked == ["P1", "P2", "P3", "P4"]
+
+
+def test_lab12_total_gives_available_and_a_two_process_cycle():
+    available, allocation, request = banker.read_detection_file("workloads/detect_lab12.txt")
+    assert available == [0, 0, 0]                       # Total - sum of allocation
+    order, deadlocked = banker.detect_deadlock(available, allocation, request)
+    assert order == []                                  # P2 holds nothing, so it was finished from the start
+    assert deadlocked == ["P0", "P1"]
+    edges = banker.wait_for_edges(allocation, request)
+    assert sorted(banker.find_graph_cycle(edges)) == [0, 1]
+
+
+def test_detect_command_and_wrong_file(capsys):
+    sh = MiniShell()
+    sh.execute("detect detect_deadlock.txt")
+    sh.execute("detect bankers.txt")
+    out = capsys.readouterr().out
+    assert "DEADLOCKED: P1,P2,P3,P4" in out
+    assert "unknown section 'max'" in out

@@ -105,11 +105,13 @@ def read_numbers(words, line_number):
     return numbers
 
 
-def read_banker_file(path):
-    """Read 'available a b c', then 'allocation' rows, then 'max' rows."""
-    # Concept: Lecture 10-11, ch. 7 - loading the Banker's state (Available, Allocation, Max)
-    available = None
-    sections = {"allocation": [], "max": []}
+def read_sections(path, vector_names, matrix_names):
+    """Read a file of 'name a b c' vector lines and 'name' + rows matrix sections."""
+    # Concept: Lecture 10-11, ch. 7 - loading the deadlock data structures (vectors and n x m matrices)
+    vectors = {}
+    matrices = {}
+    for name in matrix_names:
+        matrices[name] = []
     current = None
     with open(path, encoding="utf-8-sig") as handle:
         lines = handle.readlines()
@@ -118,22 +120,31 @@ def read_banker_file(path):
         if len(words) == 0 or words[0].startswith("#"):
             continue
         keyword = words[0].lower()
-        if keyword == "available":
-            available = read_numbers(words[1:], line_number)
-            current = "available"
-        elif keyword == "allocation" or keyword == "max":
+        if keyword in vector_names:
+            vectors[keyword] = read_numbers(words[1:], line_number)
+            current = keyword
+        elif keyword in matrix_names:
             current = keyword
             if len(words) > 1:
                 raise ValueError("line " + str(line_number) + ": put the " + keyword + " rows on the next lines")
-        elif current == "available" and len(available) == 0:
-            available = read_numbers(words, line_number)   # numbers on the line after 'available'
-        elif current in sections:
-            sections[current].append(read_numbers(words, line_number))
+        elif keyword[0].isalpha():
+            raise ValueError("line " + str(line_number) + ": unknown section '" + words[0] + "', expected "
+                             + ", ".join(vector_names + matrix_names))
+        elif current in vectors and len(vectors[current]) == 0:
+            vectors[current] = read_numbers(words, line_number)   # numbers on the line after the name
+        elif current in matrices:
+            matrices[current].append(read_numbers(words, line_number))
         else:
-            raise ValueError("line " + str(line_number) + ": expected available, allocation or max")
-    if available is None or len(available) == 0:
+            raise ValueError("line " + str(line_number) + ": expected " + ", ".join(vector_names + matrix_names))
+    return vectors, matrices
+
+
+def read_banker_file(path):
+    """Read 'available a b c', then 'allocation' rows, then 'max' rows."""
+    vectors, matrices = read_sections(path, ["available"], ["allocation", "max"])
+    if "available" not in vectors or len(vectors["available"]) == 0:
         raise ValueError("missing 'available' line")
-    return BankerState(available, sections["allocation"], sections["max"])
+    return BankerState(vectors["available"], matrices["allocation"], matrices["max"])
 
 
 def resource_names(count):
@@ -198,3 +209,150 @@ def request_resources(state, pid, request):
         state.available[j] = state.available[j] + request[j]
         state.allocation[pid][j] = state.allocation[pid][j] - request[j]
     return DENIED_UNSAFE
+
+
+# ---------------------------------------------------------------- deadlock detection (Stretch)
+
+def read_detection_file(path):
+    """Read 'available ...' (or 'total ...'), then 'allocation' rows, then 'request' rows.
+
+    With 'total', Available = Total - the sum of each column of Allocation (Lab 12).
+    Returns (available, allocation, request).
+    """
+    # Concept: Lecture 10-11, ch. 7 and Lab 12 - detection data: Available, Allocation, Request
+    vectors, matrices = read_sections(path, ["available", "total"], ["allocation", "request"])
+    allocation = matrices["allocation"]
+    request = matrices["request"]
+    if len(allocation) == 0 or len(allocation) != len(request):
+        raise ValueError("allocation and request need the same number of rows (at least one)")
+    if "available" in vectors:
+        available = vectors["available"]
+    elif "total" in vectors:
+        available = list(vectors["total"])
+        for row in allocation:
+            for j in range(min(len(row), len(available))):
+                available[j] = available[j] - row[j]
+    else:
+        raise ValueError("missing 'available' or 'total' line")
+    m = len(available)
+    for i in range(len(allocation)):
+        if len(allocation[i]) != m or len(request[i]) != m:
+            raise ValueError("row P" + str(i) + " must have " + str(m) + " values")
+        for j in range(m):
+            if allocation[i][j] < 0 or request[i][j] < 0:
+                raise ValueError("row P" + str(i) + " has a negative value")
+    for value in available:
+        if value < 0:
+            raise ValueError("more instances allocated than exist (available < 0)")
+    return available, allocation, request
+
+
+def detect_deadlock(available, allocation, request):
+    """The detection algorithm. Returns (order of processes that can finish, deadlocked list)."""
+    # Concept: Lecture 10-11, ch. 7 - deadlock detection algorithm (several instances per resource type)
+    n = len(allocation)
+    work = list(available)                       # 1. Work = Available
+    finish = []
+    for i in range(n):
+        holds_nothing = True
+        for value in allocation[i]:
+            if value != 0:
+                holds_nothing = False
+        finish.append(holds_nothing)             #    Finish[i] = true if Allocation_i == 0
+    order = []
+    progress = True
+    while progress:
+        progress = False
+        for i in range(n):
+            # 2. Find i with Finish[i] == false and Request_i <= Work.
+            if not finish[i] and vector_fits(request[i], work):
+                for j in range(len(work)):
+                    work[j] = work[j] + allocation[i][j]   # 3. it finishes and releases everything
+                finish[i] = True
+                order.append("P" + str(i))
+                progress = True
+    deadlocked = []
+    for i in range(n):
+        if not finish[i]:
+            deadlocked.append("P" + str(i))      # 4. Finish[i] == false -> Pi is deadlocked
+    return order, deadlocked
+
+
+def wait_for_edges(allocation, request):
+    """Pi -> Pj when Pi requests some resource type that Pj holds instances of."""
+    edges = {}
+    for i in range(len(request)):
+        targets = []
+        for j in range(len(allocation)):
+            if i == j:
+                continue
+            for k in range(len(request[i])):
+                if request[i][k] > 0 and allocation[j][k] > 0 and j not in targets:
+                    targets.append(j)
+        if len(targets) > 0:
+            edges[i] = targets
+    return edges
+
+
+def find_graph_cycle(edges):
+    """Depth-first search for a cycle; returns it as a list of process numbers, or []."""
+    # Concept: Lecture 10-11, ch. 7 - cycle in the wait-for graph (depth-first search)
+    finished = []                                # nodes already searched without finding a cycle
+
+    def search(node, path):
+        if node in path:
+            return path[path.index(node):]
+        if node in finished:
+            return []
+        for target in edges.get(node, []):
+            cycle = search(target, path + [node])
+            if len(cycle) > 0:
+                return cycle
+        finished.append(node)
+        return []
+
+    for start in sorted(edges.keys()):
+        cycle = search(start, [])
+        if len(cycle) > 0:
+            return cycle
+    return []
+
+
+def format_detection(available, allocation, request):
+    """Request matrix, the detection result and the wait-for graph."""
+    # Concept: Lecture 10-11, ch. 7 - detection result plus wait-for graph built from allocation data
+    header = []
+    for name in resource_names(len(available)):
+        header.append(name.rjust(3))
+    lines = ["Request matrix:", "    " + " ".join(header)]
+    for i in range(len(request)):
+        cells = []
+        for value in request[i]:
+            cells.append(str(value).rjust(3))
+        lines.append(("P" + str(i)).ljust(4) + " ".join(cells))
+    order, deadlocked = detect_deadlock(available, allocation, request)
+    if len(deadlocked) == 0:
+        lines.append("NO DEADLOCK: every process can finish, e.g. " + ",".join(order))
+    else:
+        lines.append("DEADLOCKED: " + ",".join(deadlocked))
+    edges = wait_for_edges(allocation, request)
+    lines.append("WAIT-FOR GRAPH (Pi -> Pj: Pi requests a resource type that Pj holds):")
+    if len(edges) == 0:
+        lines.append("  (no edges)")
+    for i in sorted(edges.keys()):
+        targets = []
+        for j in edges[i]:
+            targets.append("P" + str(j))
+        lines.append("  P" + str(i) + " -> " + ", ".join(targets))
+    cycle = find_graph_cycle(edges)
+    if len(cycle) > 0:
+        names = []
+        for i in cycle + [cycle[0]]:
+            names.append("P" + str(i))
+        lines.append("CYCLE: " + " -> ".join(names))
+        if len(deadlocked) == 0:
+            lines.append("(with several instances per resource type a cycle does not have to mean deadlock;"
+                         " the detection algorithm above decides)")
+    else:
+        lines.append("CYCLE: none")
+    return "\n".join(lines)

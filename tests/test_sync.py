@@ -56,3 +56,27 @@ def test_sync_command_errors(capsys):
     assert out[0].startswith("ERR 50: ")
     assert out[1].startswith("ERR 13: ")
     assert out[2].startswith("ERR 11: ")
+
+
+def test_find_cycle_in_a_wait_for_graph():
+    assert sync_lab.find_cycle({0: 1, 1: 2, 2: 0}) == [0, 1, 2]
+    assert sync_lab.find_cycle({0: 1, 1: 2}) == []                 # a chain is not a deadlock
+    assert sync_lab.find_cycle({3: 0, 0: 1, 1: 0}) == [0, 1]       # P3 waits on a cycle it is not in
+
+
+def test_deadlock_demo_detects_the_full_cycle_and_recovers(capsys):
+    cycle = sync_lab.deadlock_demo(count=4, timeout=1, log=quiet_log())
+    assert sorted(cycle) == [0, 1, 2, 3]
+    out = capsys.readouterr().out
+    assert "WAIT-FOR CYCLE: " in out
+    assert "RECOVERY:" in out
+    assert threading.active_count() < 10        # the philosopher threads have ended
+
+
+def test_readers_writers_never_mix_and_readers_share():
+    shared = sync_lab.readers_writers_demo(readers=4, writers=2, seconds=1, log=quiet_log())
+    assert shared.violations == 0
+    assert len(shared.reader_waits) > 0
+    assert len(shared.writer_waits) > 0
+    assert shared.data == len(shared.writer_waits)      # every write happened exactly once
+    assert isinstance(shared.resource, threading.Semaphore)

@@ -1,0 +1,6 @@
+# Stretch: deadlock detection algorithm and wait-for graph
+detect workloads/detect_safe.txt
+detect workloads/detect_deadlock.txt
+detect workloads/detect_lab12.txt
+detect workloads/bankers.txt
+exit

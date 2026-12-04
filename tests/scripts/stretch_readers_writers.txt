@@ -1,0 +1,5 @@
+# Stretch: readers-writers with writer priority (real threads, semaphores)
+sync readers-writers
+sync readers-writers 5 2
+sync readers-writers 0
+exit

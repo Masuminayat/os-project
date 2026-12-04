@@ -109,14 +109,16 @@ class MiniShell:
         self.commands = {}
         self.register("help", self.cmd_help, "help [errors]", "list all commands, or all ERR codes")
         self.register("load", self.cmd_load, "load <file>", "load a workload CSV into the process table")
-        self.register("ps", self.cmd_ps, "ps", "show the process table")
+        self.register("ps", self.cmd_ps, "ps [--tree]", "show the process table (or the parent/child tree)")
+        self.register("fork", self.cmd_fork, "fork <pid>", "create a child process (duplicate of pid)")
         self.register("spawn", self.cmd_spawn, "spawn <name> <arrival> <burst> <priority>", "create a new process")
         self.register("kill", self.cmd_kill, "kill <pid>", "terminate a process")
         self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N]",
                       "run a CPU scheduling algorithm on the process table")
-        self.register("sync", self.cmd_sync, "sync <race|bounded-buffer|philosophers> [threads] [seconds]",
+        self.register("sync", self.cmd_sync, "sync <race|bounded-buffer|philosophers|readers-writers> [threads] [seconds] [--deadlock]",
                       "run a real multithreaded synchronization demo")
         self.register("bankers", self.cmd_bankers, "bankers <file>", "load Banker's data, print Need and SAFE/UNSAFE")
+        self.register("detect", self.cmd_detect, "detect <file>", "deadlock detection: deadlocked processes + wait-for graph")
         self.register("request", self.cmd_request, "request <pid> <r1 r2 ...>", "Banker's resource-request algorithm")
         self.register("mem", self.cmd_mem, "mem [init <KB>]", "create memory, or print the memory map and fragmentation")
         self.register("malloc", self.cmd_malloc, "malloc <pid> <KB> <first|best|worst>", "allocate a contiguous block")
@@ -220,9 +222,16 @@ class MiniShell:
         print("Loaded " + str(len(processes)) + " processes from " + path)
 
     def cmd_ps(self, args):
-        check_arg_count(args, 0, 0, "ps")
+        # Concept: Lecture 4, ch. 3 - the process table (one row per PCB) and the tree of processes
+        check_arg_count(args, 0, 1, "ps [--tree]")
+        if len(args) == 1 and args[0] != "--tree":
+            raise ShellError(11, "usage: ps [--tree]")
         if len(self.table) == 0:
             print("(no processes)")
+            return
+        if len(args) == 1:
+            for line in self.table.tree():
+                print(line)
             return
         widths = [5, 10, 12, 9, 7, 11, 10, 11, 7]
         header = ["PID", "NAME", "STATE", "ARRIVAL", "BURST", "REMAINING", "PRIORITY", "FIRST_RUN", "FINISH"]
@@ -256,8 +265,23 @@ class MiniShell:
         pid = parse_int(args[0], "pid", 1)
         if pid not in self.table.processes:
             raise ShellError(31, "pid " + str(pid))
-        process = self.table.kill(pid)
+        killed = self.table.kill_tree(pid)
+        process = killed[-1]
         print("Killed " + process.name + " (pid " + str(pid) + ")")
+        if len(killed) > 1:
+            names = []
+            for child in killed[:-1]:
+                names.append(child.name + " (pid " + str(child.pid) + ")")
+            print("Cascading termination of its descendants: " + ", ".join(names))
+
+    def cmd_fork(self, args):
+        check_arg_count(args, 1, 1, "fork <pid>")
+        pid = parse_int(args[0], "pid", 1)
+        if pid not in self.table.processes:
+            raise ShellError(31, "pid " + str(pid))
+        child = self.table.fork(pid)
+        print("fork: " + self.table.get(pid).name + " (pid " + str(pid) + ") created child " + child.name
+              + " (pid " + str(child.pid) + ")")
 
     def cmd_sched(self, args):
         # Concept: Lecture 7, ch. 6 - CPU scheduling algorithms run on the process table
@@ -299,8 +323,8 @@ class MiniShell:
 
     def cmd_sync(self, args):
         # Concept: Lecture 8 and 9, ch. 5 - synchronization demos with real threads, locks and semaphores
-        usage = "sync <race|bounded-buffer|philosophers> [threads] [seconds]"
-        check_arg_count(args, 1, 3, usage)
+        usage = "sync <race|bounded-buffer|philosophers> [threads] [seconds] [--deadlock]"
+        check_arg_count(args, 1, 4, usage)
         problem = args[0].lower()
         if problem == "race":
             check_arg_count(args, 1, 2, "sync race [threads]")
@@ -309,6 +333,7 @@ class MiniShell:
                 threads = parse_int(args[1], "threads", 1, 8)
             sync_lab.race_demo(threads)
         elif problem == "bounded-buffer":
+            check_arg_count(args, 1, 3, "sync bounded-buffer [threads] [seconds]")
             pairs = 2
             seconds = 3
             if len(args) >= 2:
@@ -317,15 +342,38 @@ class MiniShell:
                 seconds = parse_int(args[2], "seconds", 1, 60)
             sync_lab.bounded_buffer_demo(pairs, seconds)
         elif problem == "philosophers":
+            deadlock = False
+            if "--deadlock" in args:
+                deadlock = True
+                without_flag = []
+                for word in args:
+                    if word != "--deadlock":
+                        without_flag.append(word)
+                args = without_flag
+            check_arg_count(args, 1, 3, "sync philosophers [N] [seconds] [--deadlock]")
             count = 5
             seconds = 3
+            if deadlock:
+                seconds = 2                  # with --deadlock, seconds = watchdog timeout
             if len(args) >= 2:
                 count = parse_int(args[1], "philosophers", 2, 20)
             if len(args) == 3:
                 seconds = parse_int(args[2], "seconds", 1, 60)
-            sync_lab.philosophers_demo(count, seconds)
+            if deadlock:
+                sync_lab.deadlock_demo(count, seconds)
+            else:
+                sync_lab.philosophers_demo(count, seconds)
+        elif problem == "readers-writers":
+            check_arg_count(args, 1, 3, "sync readers-writers [readers] [seconds]")
+            readers = 3
+            seconds = 3
+            if len(args) >= 2:
+                readers = parse_int(args[1], "readers", 1, 10)
+            if len(args) == 3:
+                seconds = parse_int(args[2], "seconds", 1, 60)
+            sync_lab.readers_writers_demo(readers, 2, seconds)
         else:
-            raise ShellError(50, "'" + args[0] + "', choose race, bounded-buffer or philosophers")
+            raise ShellError(50, "'" + args[0] + "', choose race, bounded-buffer, philosophers or readers-writers")
 
     def cmd_bankers(self, args):
         if len(args) == 0:
@@ -340,6 +388,18 @@ class MiniShell:
         self.banker_state = state
         print(banker.format_need(state))
         print(banker.format_safety(state))
+
+    def cmd_detect(self, args):
+        if len(args) == 0:
+            raise ShellError(11, "usage: detect <file>")
+        path = find_file(" ".join(args))
+        try:
+            available, allocation, request = banker.read_detection_file(path)
+        except ValueError as error:
+            raise ShellError(21, str(error))
+        except OSError as error:
+            raise ShellError(21, "cannot read file: " + str(error))
+        print(banker.format_detection(available, allocation, request))
 
     def cmd_request(self, args):
         # Concept: Lecture 10-11, ch. 7 - a process asks the Banker for resources

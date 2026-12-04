@@ -1,0 +1,11 @@
+# Stretch: fork, ps --tree and cascading termination
+load workloads/sample.csv
+fork 1
+fork 1
+fork 5
+fork 3
+ps --tree
+kill 1
+ps --tree
+fork 99
+exit

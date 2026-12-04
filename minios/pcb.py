@@ -58,6 +58,7 @@ class PCB:
         self.priority = priority    # lower number = higher priority
         self.first_run = None       # tick when the process first got the CPU
         self.finish = None          # tick when the process finished
+        self.parent = None          # pid of the parent process (set by fork), None = top level
 
     def set_state(self, new_state):
         """Move the process to a new state, but only along a legal arrow."""
@@ -117,6 +118,57 @@ class ProcessTable:
             process.set_state(TERMINATED)
         del self.processes[pid]
         return process
+
+    def fork(self, pid):
+        """fork(): the child is a duplicate of the parent (same program, same burst and priority)."""
+        parent = self.get(pid)
+        number = len(self.children(pid)) + 1
+        child = PCB(self.next_pid(), parent.name + "." + str(number), parent.arrival, parent.burst, parent.priority)
+        child.parent = pid
+        self.add(child)
+        return child
+
+    def children(self, pid):
+        """Direct children of pid, in pid order."""
+        result = []
+        for process in self.all():
+            if process.parent == pid:
+                result.append(process)
+        return result
+
+    def kill_tree(self, pid):
+        """Cascading termination: kill the children (and their children) first, then pid itself."""
+        killed = []
+        for child in self.children(pid):
+            killed.extend(self.kill_tree(child.pid))
+        killed.append(self.kill(pid))
+        return killed
+
+    def tree_lines(self, pid, prefix, is_last):
+        """Lines for pid and everything below it, drawn with ASCII branches like pstree."""
+        process = self.get(pid)
+        branch = "|-- "
+        if is_last:
+            branch = "`-- "
+        lines = [prefix + branch + str(process.pid) + " " + process.name + " [" + process.state + "]"]
+        child_prefix = prefix + "|   "
+        if is_last:
+            child_prefix = prefix + "    "
+        kids = self.children(pid)
+        for index in range(len(kids)):
+            lines.extend(self.tree_lines(kids[index].pid, child_prefix, index == len(kids) - 1))
+        return lines
+
+    def tree(self):
+        """The whole process tree: top-level processes are the roots."""
+        lines = []
+        for process in self.all():
+            if process.parent is None or process.parent not in self.processes:
+                lines.append(str(process.pid) + " " + process.name + " [" + process.state + "]")
+                kids = self.children(process.pid)
+                for index in range(len(kids)):
+                    lines.extend(self.tree_lines(kids[index].pid, "", index == len(kids) - 1))
+        return lines
 
     def all(self):
         """All PCBs, sorted by pid."""
