@@ -5,7 +5,9 @@ It reads one command, runs it, prints the result and shows the prompt again.
 """
 
 import os
+import sys
 
+from minios import animate
 from minios import banker
 from minios import bench
 from minios import memory
@@ -110,10 +112,11 @@ class MiniShell:
         self.register("help", self.cmd_help, "help [errors]", "list all commands, or all ERR codes")
         self.register("load", self.cmd_load, "load <file>", "load a workload CSV into the process table")
         self.register("ps", self.cmd_ps, "ps [--tree]", "show the process table (or the parent/child tree)")
+        self.register("log", self.cmd_log, "log [n | clear]", "state-transition log (last n entries)")
         self.register("fork", self.cmd_fork, "fork <pid>", "create a child process (duplicate of pid)")
         self.register("spawn", self.cmd_spawn, "spawn <name> <arrival> <burst> <priority>", "create a new process")
         self.register("kill", self.cmd_kill, "kill <pid>", "terminate a process")
-        self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N]",
+        self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N] [--animate]",
                       "run a CPU scheduling algorithm on the process table")
         self.register("sync", self.cmd_sync, "sync <race|bounded-buffer|philosophers|readers-writers> [threads] [seconds] [--deadlock]",
                       "run a real multithreaded synchronization demo")
@@ -160,6 +163,8 @@ class MiniShell:
 
     def run_interactive(self):
         """The read-eval-print loop."""
+        if hasattr(sys.stdin, "reconfigure"):
+            sys.stdin.reconfigure(errors="replace")   # bad bytes become '?' marks instead of a crash
         while self.running:
             try:
                 line = input(PROMPT)
@@ -179,6 +184,9 @@ class MiniShell:
                 lines = handle.readlines()
         except OSError:
             print(format_error(20, path))
+            return
+        except UnicodeDecodeError:
+            print(format_error(21, path + " is not a UTF-8 text file"))
             return
         for line in lines:
             line = line.strip()
@@ -219,6 +227,7 @@ class MiniShell:
         self.table.clear()
         for process in processes:
             self.table.add(process)
+            self.table.record(None, process, "-", pcb.NEW, "load")
         print("Loaded " + str(len(processes)) + " processes from " + path)
 
     def cmd_ps(self, args):
@@ -274,6 +283,25 @@ class MiniShell:
                 names.append(child.name + " (pid " + str(child.pid) + ")")
             print("Cascading termination of its descendants: " + ", ".join(names))
 
+    def cmd_log(self, args):
+        # Concept: Lecture 4, ch. 3 - process state diagram: every transition NEW/READY/RUNNING/TERMINATED
+        check_arg_count(args, 0, 1, "log [n | clear]")
+        if len(args) == 1 and args[0].lower() == "clear":
+            self.table.log = []
+            print("Log cleared.")
+            return
+        entries = self.table.log
+        if len(args) == 1:
+            count = parse_int(args[0], "n", 1)
+            entries = entries[-count:]
+        if len(entries) == 0:
+            print("(log is empty)")
+            return
+        widths = [6, 5, 10, 12, 12]
+        print(self.table_line(["TICK", "PID", "NAME", "FROM", "TO", "EVENT"], widths + [0]))
+        for tick, pid, name, old_state, new_state, event in entries:
+            print(self.table_line([show(tick), pid, name, old_state, new_state, event], widths + [0]))
+
     def cmd_fork(self, args):
         check_arg_count(args, 1, 1, "fork <pid>")
         pid = parse_int(args[0], "pid", 1)
@@ -285,7 +313,7 @@ class MiniShell:
 
     def cmd_sched(self, args):
         # Concept: Lecture 7, ch. 6 - CPU scheduling algorithms run on the process table
-        usage = "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N]"
+        usage = "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N] [--animate]"
         if len(args) == 0:
             raise ShellError(11, "usage: " + usage)
         algorithm = args[0].lower()
@@ -294,11 +322,14 @@ class MiniShell:
         quantum = None
         preempt = False
         aging = None
+        animated = False
         index = 1
         while index < len(args):
             word = args[index]
             if word == "--preempt":
                 preempt = True
+            elif word == "--animate":
+                animated = True
             elif word == "--aging":
                 if index + 1 >= len(args):
                     raise ShellError(11, "--aging needs a number of ticks")
@@ -317,13 +348,17 @@ class MiniShell:
             raise ShellError(13, "--preempt and --aging only apply to priority")
         if len(self.table) == 0:
             raise ShellError(30, "use load or spawn first")
+        if scheduler.simulation_length(self.table.all()) > scheduler.MAX_SIMULATION_TICKS:
+            raise ShellError(13, "workload too long to simulate (more than 10,000,000 ticks)")
         result = scheduler.schedule(self.table.all(), algorithm, quantum, preempt, aging)
+        if animated:
+            animate.animate(result)          # Bonus: replay the finished run as a live Gantt chart
         print(scheduler.format_result(result))
         self.record_run(result)
 
     def cmd_sync(self, args):
         # Concept: Lecture 8 and 9, ch. 5 - synchronization demos with real threads, locks and semaphores
-        usage = "sync <race|bounded-buffer|philosophers> [threads] [seconds] [--deadlock]"
+        usage = "sync <race|bounded-buffer|philosophers|readers-writers> [threads] [seconds] [--deadlock]"
         check_arg_count(args, 1, 4, usage)
         problem = args[0].lower()
         if problem == "race":
@@ -550,7 +585,9 @@ class MiniShell:
             print(memory.format_replacement(algorithm, frame_count, references, True))
 
     def record_run(self, result):
-        """Copy the outcome of a run back into the process table, so ps shows it."""
+        """Copy the outcome of a run back into the process table, so ps and log show it."""
+        for tick, pid, name, old_state, new_state in result.transitions:
+            self.table.log.append((tick, pid, name, old_state, new_state, "sched " + result.algorithm))
         for finished in result.processes:
             process = self.table.get(finished.pid)
             process.state = finished.state
@@ -561,6 +598,7 @@ class MiniShell:
     def cmd_reset(self, args):
         check_arg_count(args, 0, 0, "reset")
         self.table.clear()
+        self.table.log = []
         self.banker_state = None
         self.memory = None
         self.page_size = 4096

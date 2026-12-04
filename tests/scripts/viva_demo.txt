@@ -1,0 +1,85 @@
+# MiniOS viva demo: about 5 minutes, touches every module.
+# Run WITHOUT --seed:  python3 -m minios --script tests/scripts/viva_demo.txt
+# (without --seed, `bench` rewrites results/bench.csv byte-for-byte identical; --seed N would change it)
+# Lines starting with # are speaker notes; the shell skips them.
+
+# ---- M0 shell + PCB (0:00-0:40) ----------------------------------------------
+# A PCB holds pid, name, state, arrival, burst, remaining, priority, first-run, finish.
+load workloads/sample.csv
+ps
+spawn web 4 2 0
+fork 5
+ps --tree
+# kill of a parent = cascading termination (child 6 goes too)
+kill 5
+ps
+
+# ---- M1 CPU scheduler (0:40-1:50) --------------------------------------------
+# The four self-check rows from the brief: FCFS 5.75, SJF 5.25, SRTF 5.00/4.25, RR 9.25/4.00
+sched fcfs
+sched sjf
+sched srtf
+sched rr 4
+# Idle gaps lower CPU_UTIL; pre-emptive priority
+load workloads/gaps.csv
+sched priority --preempt
+# Starvation of LOW (waits 32 ticks) and the fix with aging (waits 20)
+load workloads/starve.csv
+sched priority
+sched priority --aging 2
+load workloads/sample.csv
+sched mlfq
+# Bonus: live Gantt chart (redraws in a terminal; final frame only when piped)
+sched rr 4 --animate
+# Every state change of that run, with its tick
+log 10
+
+# ---- M2 synchronization, real threads (1:50-2:50) ----------------------------
+# Two-step read/write increment: without a lock updates are lost, with a Lock the total is exact
+sync race
+# empty = Semaphore(5), full = Semaphore(0), mutex = Lock
+sync bounded-buffer 2 2
+# Forks taken in increasing order: no circular wait, everyone eats
+sync philosophers 5 2
+# Everyone takes LEFT first: deadlock, watchdog prints the wait-for cycle, then aborts
+sync philosophers 5 1 --deadlock
+sync readers-writers 3 2
+
+# ---- M3 deadlock (2:50-3:30) -------------------------------------------------
+# Need = Max - Allocation, then the safety algorithm
+bankers workloads/bankers.txt
+# Lecture example: P1 (1,0,2) granted, P4 (3,3,0) must wait, P0 (0,2,0) would be unsafe
+request 1 1 0 2
+request 4 3 3 0
+request 0 0 2 0
+# Detection: P2 asks for one more C -> P1..P4 deadlocked
+detect workloads/detect_deadlock.txt
+
+# ---- M4 memory (3:30-4:20) ---------------------------------------------------
+mem init 1024
+malloc 1 200 first
+malloc 2 100 first
+malloc 3 300 first
+free 2
+malloc 4 50 best
+mem
+# Paging self-check: 9000 -> PAGE=2 OFFSET=808 FRAME=7 PHYSICAL=29480; 16400 invalid
+pagesize 4096
+pagetable 1 5 2 7 1
+translate 1 9000
+translate 1 16400
+tlb 1 0 4100 8200 100 12300 4200
+pagerep belady
+
+# ---- M5 + M6 (4:20-5:00) -----------------------------------------------------
+# probe writes results/probe.csv with ONE run and would replace our 5-run data, so run it live
+# only on Ubuntu if asked, then restore with: git checkout results/
+# probe
+bench
+# Then show results/plots/*.png (python3 analysis.py makes them) and results/probe.csv.
+
+# ---- C6: the shell never crashes ---------------------------------------------
+sched bogus
+spawn a b c d
+translate 9 100
+exit

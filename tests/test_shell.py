@@ -84,3 +84,31 @@ def test_script_mode_echoes_commands_and_stops_at_exit(tmp_path, capsys):
     assert "minios> load workloads/sample.csv" in out
     assert "minios> exit" in out
     assert "minios> ps" not in out     # nothing runs after exit
+
+
+def test_log_records_creation_scheduling_and_kill(capsys):
+    sh, out = run(["load workloads/sample.csv", "spawn web 30 1 0", "sched fcfs", "kill 5", "log"], capsys)
+    log = sh.table.log
+    assert log[0] == (None, 1, "P1", "-", "NEW", "load")
+    assert (None, 5, "web", "-", "NEW", "spawn") in log
+    assert (0, 1, "P1", "NEW", "READY", "sched fcfs") in log
+    assert (5, 1, "P1", "RUNNING", "TERMINATED", "sched fcfs") in log
+    sched_lines = 0
+    for entry in log:
+        if entry[5] == "sched fcfs":
+            sched_lines += 1
+    assert sched_lines == 5 * 3          # every process: NEW->READY, READY->RUNNING, RUNNING->TERMINATED
+    assert "TICK  PID" in out
+
+
+def test_log_clear_and_bad_argument(capsys):
+    sh, out = run(["spawn a 0 1 0", "log clear", "log", "log zero"], capsys)
+    assert "(log is empty)" in out
+    assert "ERR 12: " in out
+
+
+def test_binary_script_file_is_an_error_not_a_crash(tmp_path, capsys):
+    script = tmp_path / "binary.txt"
+    script.write_bytes(bytes([0x8d, 0xff, 0x00, 0xc3, 0x28]))
+    assert main(["--script", str(script)]) == 0
+    assert capsys.readouterr().out.startswith("ERR 21: ")

@@ -1,0 +1,11 @@
+# Stretch: state-transition log
+load workloads/sample.csv
+spawn web 4 2 0
+fork 1
+sched rr 4
+log 20
+kill 2
+log 3
+log clear
+log
+exit

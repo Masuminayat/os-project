@@ -5,11 +5,23 @@ CS 225 Operating Systems semester project. It covers processes, CPU scheduling,
 synchronization, deadlocks and memory management, and includes an experiment that
 checks the simulator against the real Linux kernel.
 
-## How to run
+## Install on Ubuntu 22.04 / 24.04
 
-Requirements: Ubuntu 22.04/24.04, Python 3.10+, `pytest`. The core uses only the Python
-standard library. `analysis.py` also needs `pandas` and `matplotlib`. `probe` needs
-`taskset` (util-linux) and `pstree` (psmisc).
+```
+sudo apt update
+sudo apt install -y python3 python3-pytest python3-pandas python3-matplotlib psmisc util-linux git
+git clone https://github.com/Masuminayat/os-project.git
+cd os-project
+python3 -m pytest -q          # all tests should pass
+python3 -m minios             # start the shell
+```
+
+The core uses only the Python standard library (Python 3.10+). `pandas` and `matplotlib` are
+needed only by `analysis.py`. `probe` needs `taskset` (util-linux) and `pstree` (psmisc).
+On Windows the shell, tests, `bench` and `analysis.py` also run (`pip install pytest pandas matplotlib`);
+only `probe` needs Linux.
+
+## How to run
 
 ```
 python3 -m minios                                   # interactive shell (prompt: minios> )
@@ -23,6 +35,10 @@ python3 -m minios bench && python3 analysis.py      # benchmark, then make the p
 In a script file, blank lines and lines starting with `#` are skipped; every other line is
 echoed after `minios> ` and run. `exit` stops the script.
 
+Demo scripts in `tests/scripts/`: `viva_demo.txt` (5-minute tour of every module; run it without
+`--seed`), `phase2.txt` ... `phase8.txt` (one per build phase), `stretch_*.txt` (one per Stretch
+item) and `bonus_animate.txt`.
+
 ## Commands
 
 ### M0 Shell and process table
@@ -33,10 +49,11 @@ echoed after `minios> ` and run. `exit` stops the script.
 | `load <file>` | load a workload CSV (looks in the current folder, then in `workloads/`); replaces the table |
 | `ps` | print the process table (PID, NAME, STATE, ARRIVAL, BURST, REMAINING, PRIORITY, FIRST_RUN, FINISH) |
 | `ps --tree` | (Stretch) the parent/child tree, drawn like `pstree` |
+| `log [n \| clear]` | (Stretch) state-transition log: creation (load/spawn/fork), every NEW->READY->RUNNING->TERMINATED change of the last `sched` runs with its tick, and kills; `n` = last n entries |
 | `fork <pid>` | (Stretch) create a child that duplicates pid (same burst and priority), named `<parent>.<n>` |
 | `spawn <name> <arrival> <burst> <priority>` | create a process; its pid is the largest pid + 1 |
 | `kill <pid>` | terminate a process and remove it from the table; its children are terminated too (cascading termination) |
-| `reset` | clear the process table, Banker's data, memory and page tables |
+| `reset` | clear the process table, the log, Banker's data, memory and page tables |
 | `exit` | leave MiniOS |
 
 Workload CSV (header required, lower priority number = higher priority):
@@ -49,7 +66,7 @@ pid,name,arrival,burst,priority
 
 ### M1 CPU scheduler
 
-`sched <fcfs|sjf|srtf|rr|priority> [quantum]` runs a tick-driven simulation on the loaded
+`sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N] [--animate]` runs a tick-driven simulation on the loaded
 processes. `sjf` and `priority` are non-pre-emptive; `rr` uses quantum 4 if none is given.
 Ties go to the earlier arrival, then the lower pid. In RR a process arriving on the tick a
 quantum ends joins the queue before the pre-empted process.
@@ -75,6 +92,27 @@ Stretch options:
 | `sched mlfq` | multilevel feedback queue: Q0 = RR q=4, Q1 = RR q=8, Q2 = FCFS. New processes enter Q0; a process that uses a full quantum drops one queue; a process arriving in a higher queue pre-empts a lower one. Prints an extra `MLFQ FINAL QUEUES:` line. |
 | `sched priority --preempt` | pre-emptive priority: a newly arrived process with a smaller priority number takes the CPU at once |
 | `sched priority [--preempt] --aging N` | aging: every N ticks a process waits in the ready queue, its priority number drops by 1 (min 0). Prints an extra `AGING:` line. `workloads/starve.csv` shows LOW starving (waits 32 ticks) and aging rescuing it (`--aging 2`: 20 ticks). |
+
+Bonus: `sched <algo> [options] --animate` first runs the normal simulation, then replays it
+as a live Gantt chart, one column per tick (`#` running, `.` waiting in the ready queue, an
+`IDLE` row for idle ticks, the current state of each process on the right). It redraws in place
+with ANSI codes, so it works in Ubuntu terminals and Windows Terminal; Ctrl-C jumps to the end.
+Timelines longer than the terminal are scaled (one column = several ticks). When the output is a
+file or pipe (e.g. `--script ... > out.txt`), only the final chart is printed, with no delay.
+The normal `sched` output follows, unchanged.
+
+```
+minios> sched rr 4 --animate
+ANIMATE rr  t=22/22  (1 column = 1 tick, # running, . ready)
+      0         10        20
+      |---------|---------|-
+P1    ####...........#        TERMINATED
+P2     ...###                 TERMINATED
+P3      .....####.....####    TERMINATED
+P4       ........####.....##  TERMINATED
+GANTT: [0-P1-4] [4-P2-7] [7-P3-11] [11-P4-15] [15-P1-16] [16-P3-20] [20-P4-22]
+...
+```
 
 ### M2 Synchronization lab (real threads)
 
@@ -148,17 +186,18 @@ Every bad command or argument prints `ERR <code>: <message>` and the shell conti
 | 20 | file not found | 72 | no page table for this pid |
 | 21 | bad file format | 80 | probe not supported on this system |
 | 30 | no processes loaded | 99 | internal error (safety net) |
-| 31 | no such process | | |
+| 31 | no such process | 73 | unknown page-replacement algorithm |
 | 40 | unknown scheduling algorithm | | |
 
 ## Repository layout
 
 ```
 minios/      __main__.py (entry point)  shell.py (REPL, ERR table)  pcb.py (PCB, process table, CSV)
-             scheduler.py  sync_lab.py  banker.py  memory.py  probe.py  bench.py
+             scheduler.py  animate.py (bonus live Gantt)  sync_lab.py  banker.py  memory.py  probe.py  bench.py
 analysis.py  plots from results/bench.csv
 tests/       pytest tests; tests/scripts/phaseN.txt are demo scripts for --script
-workloads/   sample.csv, gaps.csv (idle gaps), bankers.txt, secret.csv (added Day 12)
+workloads/   sample.csv, gaps.csv (idle gaps), starve.csv (starvation/aging), bankers.txt,
+             detect_safe.txt, detect_deadlock.txt, detect_lab12.txt, secret.csv (added Day 12)
 results/     bench.csv, probe.csv, system.txt, plots/*.png
 ```
 
@@ -183,3 +222,15 @@ results/     bench.csv, probe.csv, system.txt, plots/*.png
   written as a separate read and write so that CPython's GIL cannot hide the race.
 - `probe` only runs on Linux, and its numbers depend on the machine; run it on a quiet machine.
 - One contiguous block per pid; `malloc` places a block at the start of the chosen hole.
+- One `sched` run is limited to 10,000,000 simulated ticks (last arrival + all bursts); arrival and
+  burst are limited to 1,000,000 each. Longer workloads get `ERR 13`.
+- `kill` removes a process (and its children) from the table; there is no zombie state in the
+  simulator. Aging changes only the scheduler's copies, not the priorities shown by `ps`.
+- `detect` finds and names deadlocked processes but does not recover automatically;
+  `sync philosophers --deadlock` recovers by aborting all philosophers.
+- `tlb` starts every command with an empty TLB (no state is kept between commands).
+- `sched --animate` needs a terminal that understands ANSI codes (any Ubuntu terminal, Windows
+  Terminal); in a file or pipe it prints only the final chart.
+- `probe` and `bench` overwrite their files in `results/`. Our committed `results/probe.csv` is
+  `probe 5` on Ubuntu 24.04 under WSL2 (kernel 6.18), not on bare-metal Ubuntu.
+- `bench` does not include `mlfq` or `priority --preempt` (the brief lists five algorithms).

@@ -1,0 +1,10 @@
+# Bonus: live Gantt chart (in a terminal it redraws; in a file only the final frame)
+load workloads/sample.csv
+sched fcfs --animate
+sched rr 4 --animate
+load workloads/gaps.csv
+sched priority --preempt --animate
+load workloads/starve.csv
+sched priority --aging 2 --animate
+sched fcfs --animat
+exit

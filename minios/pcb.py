@@ -86,6 +86,11 @@ class ProcessTable:
 
     def __init__(self):
         self.processes = {}   # pid -> PCB
+        self.log = []         # state-transition log: (tick or None, pid, name, from, to, event)
+
+    def record(self, tick, process, old_state, new_state, event):
+        """Add one line to the state-transition log."""
+        self.log.append((tick, process.pid, process.name, old_state, new_state, event))
 
     def add(self, process):
         """Add an existing PCB. Two processes may not share a pid."""
@@ -103,6 +108,7 @@ class ProcessTable:
         """Create a new process (like fork + exec) and put it in the table."""
         process = PCB(self.next_pid(), name, arrival, burst, priority)
         self.add(process)
+        self.record(None, process, "-", NEW, "spawn")
         return process
 
     def get(self, pid):
@@ -115,6 +121,7 @@ class ProcessTable:
         """Terminate a process and remove its PCB from the table."""
         process = self.get(pid)
         if process.state != TERMINATED:
+            self.record(None, process, process.state, TERMINATED, "kill")
             process.set_state(TERMINATED)
         del self.processes[pid]
         return process
@@ -126,6 +133,7 @@ class ProcessTable:
         child = PCB(self.next_pid(), parent.name + "." + str(number), parent.arrival, parent.burst, parent.priority)
         child.parent = pid
         self.add(child)
+        self.record(None, child, "-", NEW, "fork of pid " + str(pid))
         return child
 
     def children(self, pid):

@@ -15,6 +15,20 @@ DEFAULT_QUANTUM = 4
 # queue 2 = FCFS (no quantum). New processes enter queue 0.
 MLFQ_QUANTA = [4, 8, None]
 IDLE = "IDLE"
+# The timeline keeps one entry per tick, so one run is capped at 10 million ticks
+# (about 30 s and under 100 MB) to keep a huge workload from hanging the shell.
+MAX_SIMULATION_TICKS = 10000000
+
+
+def simulation_length(processes):
+    """Upper bound on the ticks a run can take: last arrival + every burst."""
+    last_arrival = 0
+    total_burst = 0
+    for process in processes:
+        if process.arrival > last_arrival:
+            last_arrival = process.arrival
+        total_burst = total_burst + process.burst
+    return last_arrival + total_burst
 
 
 class ScheduleResult:
@@ -23,6 +37,7 @@ class ScheduleResult:
     def __init__(self, algorithm, quantum, processes, timeline, switches, levels=None, aged=None):
         self.algorithm = algorithm
         self.aged = aged             # aging only: list of (name, priority before, priority after)
+        self.transitions = []        # (tick, pid, name, old state, new state) for every state change
         self.levels = levels         # MLFQ only: pid -> queue the process finished in
         self.quantum = quantum
         self.processes = processes   # finished PCB copies, sorted by pid
@@ -133,6 +148,12 @@ def pick_next(ready, running, algorithm, levels=None, preempt=False):
     return best
 
 
+def move(process, new_state, tick, transitions):
+    """Change a process's state and remember the change (tick, pid, name, from, to) for the log."""
+    transitions.append((tick, process.pid, process.name, process.state, new_state))
+    process.set_state(new_state)
+
+
 def age_waiting_processes(ready, waited, aging):
     """Aging: every `aging` ticks spent in the ready queue lowers the priority number by 1.
 
@@ -171,6 +192,7 @@ def schedule(processes, algorithm, quantum=None, preempt=False, aging=None):
     used = 0            # ticks the running process has used of its RR quantum
     levels = {}         # MLFQ: pid -> queue number (0 = highest)
     waited = {}         # aging: pid -> ticks spent waiting in the ready queue
+    transitions = []    # every state change, for the log command
     last_pid = None     # pid of the last process that used the CPU
     switches = 0
     timeline = []
@@ -181,7 +203,7 @@ def schedule(processes, algorithm, quantum=None, preempt=False, aging=None):
     while finished < len(jobs):
         # 1. Every process arriving at this tick joins the ready queue.
         while next_job < len(jobs) and jobs[next_job].arrival <= time:
-            jobs[next_job].set_state(pcb.READY)
+            move(jobs[next_job], pcb.READY, time, transitions)
             ready.append(jobs[next_job])
             levels[jobs[next_job].pid] = 0          # MLFQ: every new process enters queue 0
             next_job = next_job + 1
@@ -192,7 +214,7 @@ def schedule(processes, algorithm, quantum=None, preempt=False, aging=None):
         if running is not None and used == time_limit(algorithm, quantum, levels, running):
             if algorithm == "mlfq" and levels[running.pid] < len(MLFQ_QUANTA) - 1:
                 levels[running.pid] = levels[running.pid] + 1   # MLFQ demotion: used a full quantum
-            running.set_state(pcb.READY)
+            move(running, pcb.READY, time, transitions)
             ready.append(running)
             running = None
 
@@ -201,11 +223,11 @@ def schedule(processes, algorithm, quantum=None, preempt=False, aging=None):
         if chosen is not running:
             if running is not None:
                 # Pre-emption: the running process goes back to the ready queue.
-                running.set_state(pcb.READY)
+                move(running, pcb.READY, time, transitions)
                 ready.append(running)
             if chosen is not None:
                 ready.remove(chosen)
-                chosen.set_state(pcb.RUNNING)
+                move(chosen, pcb.RUNNING, time, transitions)
                 used = 0
             running = chosen
 
@@ -223,7 +245,7 @@ def schedule(processes, algorithm, quantum=None, preempt=False, aging=None):
             timeline.append(running.name)
             if running.remaining == 0:
                 running.finish = time + 1
-                running.set_state(pcb.TERMINATED)
+                move(running, pcb.TERMINATED, time + 1, transitions)
                 running = None
                 finished = finished + 1
         if aging is not None:
@@ -240,7 +262,9 @@ def schedule(processes, algorithm, quantum=None, preempt=False, aging=None):
             for job in jobs:
                 if job.pid == original.pid and job.priority != original.priority:
                     aged.append((job.name, original.priority, job.priority))
-    return ScheduleResult(algorithm, quantum, jobs, timeline, switches, levels, aged)
+    result = ScheduleResult(algorithm, quantum, jobs, timeline, switches, levels, aged)
+    result.transitions = transitions
+    return result
 
 
 def gantt_blocks(timeline):
