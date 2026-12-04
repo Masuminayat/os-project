@@ -18,6 +18,8 @@ WORKLOADS = ["cpu-heavy", "interactive", "mixed"]
 QUANTA = [1, 2, 4, 8, 16]
 CSV_COLUMNS = ["workload", "seed", "algo", "quantum", "avg_wt", "avg_tat", "avg_rt",
                "cpu_util", "throughput", "switches"]
+# Stretch: fairness and Little's formula go to a second file, so bench.csv keeps the brief's columns.
+FAIRNESS_COLUMNS = ["workload", "seed", "algo", "quantum", "max_wt", "jain", "little_l", "lambda_w"]
 
 
 def make_process(pid, arrival, burst, rng):
@@ -67,28 +69,47 @@ def result_row(kind, seed, result):
             result.switches]
 
 
-def run_bench(seed_count=10, base_seed=1, csv_path=None):
+def fairness_row(kind, seed, result):
+    """One fairness.csv row: max waiting time, Jain's index and both sides of Little's formula."""
+    quantum = ""
+    if result.algorithm == "rr":
+        quantum = result.quantum
+    length, arrival_rate, wait = result.little()
+    return [kind, seed, result.algorithm, quantum, result.max_waiting(),
+            round(result.jain_index(), 4), round(length, 4), round(arrival_rate * wait, 4)]
+
+
+def write_rows(path, columns, rows):
+    folder = os.path.dirname(path)
+    if folder != "":
+        os.makedirs(folder, exist_ok=True)
+    with open(path, "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(columns)
+        for row in rows:
+            writer.writerow(row)
+
+
+def run_bench(seed_count=10, base_seed=1, csv_path=None, fairness_path=None):
     """Every algorithm on every workload for seed_count seeds, plus an RR quantum sweep."""
     # Concept: Lecture 7, ch. 6 - algorithm evaluation (simulation of many workloads, same input for every algorithm)
     rows = []
+    fairness_rows = []
     for kind in WORKLOADS:
         for seed in range(base_seed, base_seed + seed_count):
             processes = generate_workload(kind, seed)
+            results = []
             for algorithm in ["fcfs", "sjf", "srtf", "priority"]:
-                result = scheduler.schedule(processes, algorithm)
-                rows.append(result_row(kind, seed, result))
+                results.append(scheduler.schedule(processes, algorithm))
             for quantum in QUANTA:
-                result = scheduler.schedule(processes, "rr", quantum)
+                results.append(scheduler.schedule(processes, "rr", quantum))
+            for result in results:
                 rows.append(result_row(kind, seed, result))
+                fairness_rows.append(fairness_row(kind, seed, result))
     if csv_path is not None:
-        folder = os.path.dirname(csv_path)
-        if folder != "":
-            os.makedirs(folder, exist_ok=True)
-        with open(csv_path, "w", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(CSV_COLUMNS)
-            for row in rows:
-                writer.writerow(row)
+        write_rows(csv_path, CSV_COLUMNS, rows)
+    if fairness_path is not None:
+        write_rows(fairness_path, FAIRNESS_COLUMNS, fairness_rows)
     return rows
 
 

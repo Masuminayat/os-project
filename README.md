@@ -91,6 +91,7 @@ Stretch options:
 |---|---|
 | `sched mlfq` | multilevel feedback queue: Q0 = RR q=4, Q1 = RR q=8, Q2 = FCFS. New processes enter Q0; a process that uses a full quantum drops one queue; a process arriving in a higher queue pre-empts a lower one. Prints an extra `MLFQ FINAL QUEUES:` line. |
 | `sched priority --preempt` | pre-emptive priority: a newly arrived process with a smaller priority number takes the CPU at once |
+| `sched <algo> ... --fairness` | prints two extra lines after the normal output: `FAIRNESS: MAX_WT=` (worst waiting time and who) `JAIN=` (Jain's index of x = burst / turnaround, 1 = perfectly fair) and `LITTLE: L= LAMBDA= W= LAMBDA*W=` (L measured tick by tick as the average number of processes in the system; checks L = lambda x W) |
 | `sched priority [--preempt] --aging N` | aging: every N ticks a process waits in the ready queue, its priority number drops by 1 (min 0). Prints an extra `AGING:` line. `workloads/starve.csv` shows LOW starving (waits 32 ticks) and aging rescuing it (`--aging 2`: 20 ticks). |
 
 Bonus: `sched <algo> [options] --animate` first runs the normal simulation, then replays it
@@ -160,6 +161,12 @@ non-voluntary context switches from `/proc/<pid>/status` and user/system time fr
 `results/probe.csv` and `results/system.txt` (`uname -r`, `ps -eo pid,ni,pri,stat,comm`,
 `pstree -p`) and prints a summary. On other systems it prints `ERR 80`.
 
+`probe compare [runs]` (Stretch) runs the same six children in four configurations and writes
+`results/probe_compare.csv` (it does not touch `probe.csv`): `SCHED_OTHER`, `SCHED_BATCH` and
+`SCHED_RR` (real-time, priority 10) on one core, and `SCHED_OTHER` on all cores without
+`taskset`. Policies are set with `os.sched_setscheduler`. `SCHED_RR` needs root
+(`sudo python3 -m minios probe compare 5`); without permission that line says `not permitted`.
+
 ### M6 Benchmark and analysis
 
 `bench [seeds]` (default 10 seeds; `--seed N` moves the seed range to N..N+9) generates three
@@ -169,9 +176,12 @@ SJF, SRTF and Priority, plus RR with quanta 1, 2, 4, 8, 16, writes `results/benc
 (`workload,seed,algo,quantum,avg_wt,avg_tat,avg_rt,cpu_util,throughput,switches`) and prints
 the mean waiting time table.
 
-`python3 analysis.py` then makes three plots in `results/plots/`: waiting time per algorithm
-and workload (mean with 95% CI), the RR quantum sweep (waiting time and switches), and
-response time per algorithm and workload.
+`bench` also writes `results/fairness.csv` (Stretch: `workload,seed,algo,quantum,max_wt,jain,little_l,lambda_w`),
+so `bench.csv` keeps exactly the brief's columns. Little's formula holds in every run.
+
+`python3 analysis.py` then makes the plots in `results/plots/`: waiting time per algorithm
+and workload (mean with 95% CI), the RR quantum sweep (waiting time and switches),
+response time per algorithm and workload, and (Stretch) Jain's fairness index per algorithm.
 
 ## Error codes
 
@@ -198,7 +208,7 @@ analysis.py  plots from results/bench.csv
 tests/       pytest tests; tests/scripts/phaseN.txt are demo scripts for --script
 workloads/   sample.csv, gaps.csv (idle gaps), starve.csv (starvation/aging), bankers.txt,
              detect_safe.txt, detect_deadlock.txt, detect_lab12.txt, secret.csv (added Day 12)
-results/     bench.csv, probe.csv, system.txt, plots/*.png
+results/     bench.csv, probe.csv, system.txt, plots/*.png; Stretch: fairness.csv, probe_compare.csv
 ```
 
 ## Task split

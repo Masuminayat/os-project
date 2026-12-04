@@ -66,3 +66,23 @@ def test_probe_off_linux_prints_err_and_does_not_crash(monkeypatch, capsys):
     monkeypatch.setattr(probe.sys, "platform", "win32")
     MiniShell().execute("probe")
     assert capsys.readouterr().out.startswith("ERR 80: ")
+
+
+def test_unpinned_child_command_has_no_taskset():
+    command = probe.child_command("cpu", 5, pinned=False)
+    assert command[:3] == ["nice", "-n", "5"]
+
+
+def test_compare_summary_marks_a_policy_that_was_not_permitted():
+    children = [FakeChild("cpu", 0), FakeChild("io", 0)]
+    results = [("1core-other", "SCHED_OTHER", "1", children), ("1core-rr", "SCHED_RR", "1", None)]
+    lines = probe.compare_lines(results)
+    assert lines[0].startswith("CONFIG")
+    assert len(lines) == 1 + 2 + 1             # header, cpu + io rows, one 'not permitted' line
+    assert "not permitted (run as root)" in lines[-1]
+
+
+def test_probe_compare_with_too_many_arguments_is_err_11(capsys):
+    shell = MiniShell()
+    shell.execute("probe compare 1 2")
+    assert "ERR 11: " in capsys.readouterr().out

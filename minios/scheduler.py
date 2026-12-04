@@ -83,6 +83,50 @@ class ScheduleResult:
         """Processes completed per tick."""
         return len(self.processes) / self.makespan()
 
+    # Stretch (M6): fairness and Little's formula.
+    def max_waiting(self):
+        """The longest waiting time of any process (the worst-treated process)."""
+        worst = 0
+        for process in self.processes:
+            if self.waiting(process) > worst:
+                worst = self.waiting(process)
+        return worst
+
+    def jain_index(self):
+        """Jain's fairness index (sum x)^2 / (n * sum x^2) with x = burst / turnaround.
+
+        x is the share of its time in the system that a process spent running
+        (1 = it never waited). The index is 1 when every process got the same
+        share and falls towards 1/n when a few processes get everything.
+        """
+        total = 0.0
+        squares = 0.0
+        for process in self.processes:
+            share = process.burst / self.turnaround(process)
+            total = total + share
+            squares = squares + share * share
+        return total * total / (len(self.processes) * squares)
+
+    def little(self):
+        """Little's formula L = lambda x W. Returns (L, lambda, W).
+
+        L is MEASURED tick by tick: the average number of processes in the
+        system (arrived, not finished). lambda = processes / makespan is the
+        arrival rate, W = average turnaround time.
+        """
+        # Concept: Lecture 7, ch. 6 - queueing models: Little's formula n = lambda x W
+        changes = [0] * (self.makespan() + 1)
+        for process in self.processes:
+            changes[process.arrival] = changes[process.arrival] + 1   # enters the system
+            changes[process.finish] = changes[process.finish] - 1     # leaves the system
+        in_system = 0
+        total = 0
+        for tick in range(self.makespan()):
+            in_system = in_system + changes[tick]
+            total = total + in_system
+        arrival_rate = len(self.processes) / self.makespan()
+        return total / self.makespan(), arrival_rate, self.average(self.turnaround)
+
 
 def selection_key(process, algorithm):
     """Smaller key = chosen first. Every key ends in (arrival, pid): the tie-break rule C5."""
@@ -285,6 +329,23 @@ def format_gantt(timeline):
     for block in gantt_blocks(timeline):
         parts.append("[" + str(block[0]) + "-" + block[1] + "-" + str(block[2]) + "]")
     return "GANTT: " + " ".join(parts)
+
+
+def format_fairness(result):
+    """Two extra lines for `sched ... --fairness` (Stretch): fairness and Little's formula."""
+    worst_name = ""
+    for process in result.processes:
+        if result.waiting(process) == result.max_waiting() and worst_name == "":
+            worst_name = process.name
+    length, arrival_rate, wait = result.little()
+    verdict = "holds"
+    if abs(length - arrival_rate * wait) > 1e-9:
+        verdict = "does NOT hold"
+    return "\n".join([
+        "FAIRNESS: MAX_WT={} ({}) JAIN={:.3f} (x = burst/TAT; 1 = perfectly fair)".format(
+            result.max_waiting(), worst_name, result.jain_index()),
+        "LITTLE: L={:.3f} LAMBDA={:.4f} W={:.3f} LAMBDA*W={:.3f} -> L = LAMBDA*W {}".format(
+            length, arrival_rate, wait, arrival_rate * wait, verdict)])
 
 
 def format_result(result):

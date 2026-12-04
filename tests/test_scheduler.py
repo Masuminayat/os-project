@@ -156,3 +156,20 @@ def test_preempt_and_aging_only_for_priority():
         scheduler.schedule(sample(), "fcfs", preempt=True)
     with pytest.raises(ValueError):
         scheduler.schedule(sample(), "priority", aging=0)
+
+
+def test_fairness_metrics_on_the_sample_fcfs_run():
+    result = scheduler.schedule(sample(), "fcfs")
+    assert result.max_waiting() == 13                      # P4 waits 13 ticks
+    assert round(result.jain_index(), 3) == 0.833          # x = 5/5, 3/7, 8/14, 6/19
+    length, arrival_rate, wait = result.little()
+    assert round(length, 3) == 2.045                       # sum of TAT 45 / makespan 22
+    assert abs(length - arrival_rate * wait) < 1e-9        # Little's formula L = lambda * W
+
+
+def test_aging_lowers_the_worst_wait_of_the_starving_process():
+    processes = pcb.read_workload("workloads/starve.csv")
+    plain = scheduler.schedule(processes, "priority")
+    aged = scheduler.schedule(processes, "priority", aging=2)
+    assert plain.max_waiting() == 32
+    assert aged.max_waiting() == 20

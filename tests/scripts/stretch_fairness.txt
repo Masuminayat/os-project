@@ -1,0 +1,10 @@
+# Stretch M6: fairness (max waiting time, Jain's index), Little's formula, starvation + aging
+load workloads/sample.csv
+sched fcfs --fairness
+sched srtf --fairness
+sched rr 4 --fairness
+# Non-pre-emptive priority starves LOW (MAX_WT=32); aging every 2 ticks fixes it (MAX_WT=20)
+load workloads/starve.csv
+sched priority --fairness
+sched priority --aging 2 --fairness
+exit

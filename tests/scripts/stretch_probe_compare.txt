@@ -1,0 +1,6 @@
+# Stretch M5: scheduling policies and 1 core vs all cores (Linux; run as root for SCHED_RR)
+#   sudo python3 -m minios --script tests/scripts/stretch_probe_compare.txt
+# Writes results/probe_compare.csv; prints ERR 80 on other systems.
+probe compare 1
+probe compare 1 2
+exit

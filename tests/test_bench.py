@@ -67,3 +67,15 @@ def test_bench_command_writes_results_csv(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Wrote 27 rows" in out
     assert (tmp_path / "results" / "bench.csv").exists()
+
+
+def test_bench_writes_fairness_csv_with_little_holding(tmp_path):
+    bench_path = tmp_path / "bench.csv"
+    fairness_path = tmp_path / "fairness.csv"
+    bench.run_bench(1, 1, str(bench_path), str(fairness_path))
+    with open(fairness_path, newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == 27                                 # 3 workloads x 9 runs
+    for row in rows:
+        assert 0 < float(row["jain"]) <= 1
+        assert abs(float(row["little_l"]) - float(row["lambda_w"])) < 0.001

@@ -116,7 +116,7 @@ class MiniShell:
         self.register("fork", self.cmd_fork, "fork <pid>", "create a child process (duplicate of pid)")
         self.register("spawn", self.cmd_spawn, "spawn <name> <arrival> <burst> <priority>", "create a new process")
         self.register("kill", self.cmd_kill, "kill <pid>", "terminate a process")
-        self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N] [--animate]",
+        self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N] [--animate] [--fairness]",
                       "run a CPU scheduling algorithm on the process table")
         self.register("sync", self.cmd_sync, "sync <race|bounded-buffer|philosophers|readers-writers> [threads] [seconds] [--deadlock]",
                       "run a real multithreaded synchronization demo")
@@ -129,7 +129,8 @@ class MiniShell:
         self.register("pagesize", self.cmd_pagesize, "pagesize <bytes>", "set the page size (default 4096)")
         self.register("pagetable", self.cmd_pagetable, "pagetable <pid> <f0 f1 ...>", "define a page table (page i -> frame fi)")
         self.register("translate", self.cmd_translate, "translate <pid> <logical>", "translate a logical address")
-        self.register("probe", self.cmd_probe, "probe [runs]", "Linux experiment: real children, nice, taskset, /proc")
+        self.register("probe", self.cmd_probe, "probe [runs] | probe compare [runs]",
+                      "Linux experiment: real children, nice, taskset, /proc (compare: policies, 1 vs all cores)")
         self.register("bench", self.cmd_bench, "bench [seeds]", "benchmark all algorithms, write results/bench.csv")
         self.register("tlb", self.cmd_tlb, "tlb <pid> <logical> [logical ...]", "translate through a 4-entry LRU TLB")
         self.register("pagerep", self.cmd_pagerep, "pagerep <fifo|lru|opt|all> <frames> <refs...> | belady",
@@ -313,7 +314,7 @@ class MiniShell:
 
     def cmd_sched(self, args):
         # Concept: Lecture 7, ch. 6 - CPU scheduling algorithms run on the process table
-        usage = "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N] [--animate]"
+        usage = "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N] [--animate] [--fairness]"
         if len(args) == 0:
             raise ShellError(11, "usage: " + usage)
         algorithm = args[0].lower()
@@ -323,6 +324,7 @@ class MiniShell:
         preempt = False
         aging = None
         animated = False
+        fairness = False
         index = 1
         while index < len(args):
             word = args[index]
@@ -330,6 +332,8 @@ class MiniShell:
                 preempt = True
             elif word == "--animate":
                 animated = True
+            elif word == "--fairness":
+                fairness = True
             elif word == "--aging":
                 if index + 1 >= len(args):
                     raise ShellError(11, "--aging needs a number of ticks")
@@ -354,6 +358,8 @@ class MiniShell:
         if animated:
             animate.animate(result)          # Bonus: replay the finished run as a live Gantt chart
         print(scheduler.format_result(result))
+        if fairness:
+            print(scheduler.format_fairness(result))   # Stretch: max WT, Jain's index, Little's formula
         self.record_run(result)
 
     def cmd_sync(self, args):
@@ -525,16 +531,26 @@ class MiniShell:
         print(memory.format_translation(self.page_size, self.page_tables[pid], logical))
 
     def cmd_probe(self, args):
-        check_arg_count(args, 0, 1, "probe [runs]")
+        # Concept: Lecture 3, 4 and 7 - real processes under the Linux scheduler (nice, policies, cores)
+        check_arg_count(args, 0, 2, "probe [runs] | probe compare [runs]")
+        compare = len(args) > 0 and args[0].lower() == "compare"
+        if compare:
+            args = args[1:]
+        elif len(args) == 2:
+            raise ShellError(11, "usage: probe [runs] | probe compare [runs]")
         runs = 1
         if len(args) == 1:
             runs = parse_int(args[0], "runs", 1, 10)
         reason = probe.unsupported_reason()
         if reason is not None:
             raise ShellError(80, reason)
-        probe.run_probe(runs)
+        if compare:
+            probe.run_compare(runs)      # Stretch: SCHED_OTHER/BATCH/RR, 1 core vs all cores
+        else:
+            probe.run_probe(runs)
 
     def cmd_bench(self, args):
+        # Concept: Lecture 7, ch. 6 - algorithm evaluation by simulation (bench.csv, fairness.csv)
         check_arg_count(args, 0, 1, "bench [seeds]")
         seeds = 10
         if len(args) == 1:
@@ -545,10 +561,11 @@ class MiniShell:
         path = os.path.join("results", "bench.csv")
         print("bench: 3 workloads x " + str(seeds) + " seeds (" + str(base_seed) + ".."
               + str(base_seed + seeds - 1) + ") x 5 algorithms, RR quanta 1 2 4 8 16")
-        rows = bench.run_bench(seeds, base_seed, path)
+        fairness_path = os.path.join("results", "fairness.csv")
+        rows = bench.run_bench(seeds, base_seed, path, fairness_path)
         for line in bench.summary_lines(rows):
             print(line)
-        print("Wrote " + str(len(rows)) + " rows to " + path)
+        print("Wrote " + str(len(rows)) + " rows to " + path + " and " + fairness_path)
 
     def cmd_tlb(self, args):
         if len(args) < 2:

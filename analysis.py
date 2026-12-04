@@ -76,7 +76,7 @@ def style_axis(axis, title, xlabel, ylabel):
         axis.spines[side].set_color("#999999")
 
 
-def bar_panels(data, metric, ylabel, title, filename):
+def bar_panels(data, metric, ylabel, title, filename, value_format="{:.1f}"):
     """One panel per workload: mean of `metric` per algorithm with a 95% CI error bar."""
     # Concept: Lecture 7, ch. 6 - comparing scheduling criteria across algorithms (CLO 3)
     rows = comparison_rows(data)
@@ -99,7 +99,7 @@ def bar_panels(data, metric, ylabel, title, filename):
         axis.bar(labels, means, width=0.6, color=BAR_COLOR, yerr=errors,
                  error_kw={"ecolor": TEXT_COLOR, "capsize": 4, "linewidth": 1})
         for position in range(len(means)):
-            axis.annotate("{:.1f}".format(means[position]), (position, means[position] + errors[position]),
+            axis.annotate(value_format.format(means[position]), (position, means[position] + errors[position]),
                           textcoords="offset points", xytext=(0, 5), ha="center",
                           fontsize=8, color=TEXT_COLOR)
         style_axis(axis, workload, "Algorithm", ylabel)
@@ -145,6 +145,7 @@ def quantum_sweep(data, filename):
 
 
 def main():
+    # Concept: Lecture 7, ch. 6 - algorithm evaluation: plots of the scheduling criteria (CLO 3)
     data = pd.read_csv(CSV_PATH)
     os.makedirs(PLOT_DIR, exist_ok=True)
     bar_panels(data, "avg_wt", "Average waiting time (ticks)",
@@ -152,7 +153,15 @@ def main():
     quantum_sweep(data, "rr_quantum_sweep.png")
     bar_panels(data, "avg_rt", "Average response time (ticks)",
                "Average response time per algorithm and workload", "response_by_algorithm.png")
-    print("Wrote 3 plots to " + PLOT_DIR)
+    count = 3
+    fairness_path = os.path.join(os.path.dirname(CSV_PATH), "fairness.csv")
+    if os.path.exists(fairness_path):
+        # Stretch: Jain's fairness index (1 = every process got the same share of its time running)
+        fairness = pd.read_csv(fairness_path)
+        bar_panels(fairness, "jain", "Jain's fairness index (0-1, higher = fairer)",
+                   "Jain's fairness index of x = burst / turnaround", "fairness_by_algorithm.png", "{:.2f}")
+        count = 4
+    print("Wrote " + str(count) + " plots to " + PLOT_DIR)
 
 
 if __name__ == "__main__":
