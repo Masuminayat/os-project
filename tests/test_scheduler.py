@@ -104,3 +104,55 @@ def test_sched_command_handles_quantum_and_errors(capsys):
     assert "SWITCHES=6" in out
     assert "ERR 13: " in out
     assert out.count("ERR ") == 2
+
+
+def test_mlfq_demotes_and_higher_queue_preempts():
+    # A uses its Q0 quantum (4) and drops to Q1; B arrives in Q0 at tick 6 and
+    # pre-empts A; A later uses a full Q1 quantum (8) and ends in Q2 (FCFS).
+    jobs = [pcb.PCB(1, "A", 0, 20, 1), pcb.PCB(2, "B", 6, 2, 1)]
+    result = scheduler.schedule(jobs, "mlfq")
+    assert scheduler.format_gantt(result.timeline) == "GANTT: [0-A-6] [6-B-8] [8-A-22]"
+    assert result.levels == {1: 2, 2: 0}
+    assert scheduler.format_result(result).endswith("MLFQ FINAL QUEUES: A=Q2 B=Q0")
+
+
+def test_mlfq_short_jobs_finish_in_the_top_queue():
+    result = scheduler.schedule(sample(), "mlfq")
+    assert result.levels[2] == 0          # P2 (burst 3) finishes inside its first quantum
+    assert result.levels[3] == 1          # P3 (burst 8) needed a second queue
+
+
+def test_mlfq_rejects_a_quantum():
+    with pytest.raises(ValueError):
+        scheduler.schedule(sample(), "mlfq", 4)
+
+
+def low_job(result):
+    for process in result.processes:
+        if process.name == "LOW":
+            return process
+    return None
+
+
+def test_priority_starves_a_low_job_and_aging_fixes_it():
+    jobs = pcb.read_workload("workloads/starve.csv")
+    plain = scheduler.schedule(jobs, "priority")
+    aged = scheduler.schedule(jobs, "priority", aging=2)
+    assert low_job(plain).finish == 35          # runs last, after all eight high-priority jobs
+    assert low_job(aged).finish == 23           # aging lifted it ahead of H6, H7 and H8
+    assert ("LOW", 9, 0) in aged.aged
+    assert jobs[0].priority == 9                # the loaded PCB keeps its real priority
+
+
+def test_preemptive_priority_interrupts_a_lower_priority_job():
+    result = scheduler.schedule(sample(), "priority", preempt=True)
+    # P2 (priority 1) arrives at tick 1 and pre-empts P1 (priority 2).
+    assert scheduler.format_gantt(result.timeline) == "GANTT: [0-P1-1] [1-P2-4] [4-P1-8] [8-P4-14] [14-P3-22]"
+    assert "AGING" not in scheduler.format_result(result)
+
+
+def test_preempt_and_aging_only_for_priority():
+    with pytest.raises(ValueError):
+        scheduler.schedule(sample(), "fcfs", preempt=True)
+    with pytest.raises(ValueError):
+        scheduler.schedule(sample(), "priority", aging=0)

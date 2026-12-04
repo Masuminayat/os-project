@@ -33,6 +33,7 @@ ERROR_CODES = {
     70: "memory not initialised",
     71: "memory request rejected",
     72: "no page table for this pid",
+    73: "unknown page-replacement algorithm",
     80: "probe not supported on this system",
     99: "internal error",
 }
@@ -111,7 +112,7 @@ class MiniShell:
         self.register("ps", self.cmd_ps, "ps", "show the process table")
         self.register("spawn", self.cmd_spawn, "spawn <name> <arrival> <burst> <priority>", "create a new process")
         self.register("kill", self.cmd_kill, "kill <pid>", "terminate a process")
-        self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority> [quantum]",
+        self.register("sched", self.cmd_sched, "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N]",
                       "run a CPU scheduling algorithm on the process table")
         self.register("sync", self.cmd_sync, "sync <race|bounded-buffer|philosophers> [threads] [seconds]",
                       "run a real multithreaded synchronization demo")
@@ -125,6 +126,9 @@ class MiniShell:
         self.register("translate", self.cmd_translate, "translate <pid> <logical>", "translate a logical address")
         self.register("probe", self.cmd_probe, "probe [runs]", "Linux experiment: real children, nice, taskset, /proc")
         self.register("bench", self.cmd_bench, "bench [seeds]", "benchmark all algorithms, write results/bench.csv")
+        self.register("tlb", self.cmd_tlb, "tlb <pid> <logical> [logical ...]", "translate through a 4-entry LRU TLB")
+        self.register("pagerep", self.cmd_pagerep, "pagerep <fifo|lru|opt|all> <frames> <refs...> | belady",
+                      "page replacement faults (belady = FIFO anomaly demo)")
         self.register("reset", self.cmd_reset, "reset", "clear the whole simulated system")
         self.register("exit", self.cmd_exit, "exit", "leave MiniOS")
 
@@ -257,19 +261,39 @@ class MiniShell:
 
     def cmd_sched(self, args):
         # Concept: Lecture 7, ch. 6 - CPU scheduling algorithms run on the process table
-        usage = "sched <fcfs|sjf|srtf|rr|priority> [quantum]"
-        check_arg_count(args, 1, 2, usage)
+        usage = "sched <fcfs|sjf|srtf|rr|priority|mlfq> [quantum] [--preempt] [--aging N]"
+        if len(args) == 0:
+            raise ShellError(11, "usage: " + usage)
         algorithm = args[0].lower()
         if algorithm not in scheduler.ALGORITHMS:
             raise ShellError(40, "'" + args[0] + "', choose one of " + ", ".join(scheduler.ALGORITHMS))
         quantum = None
-        if len(args) == 2:
-            if algorithm != "rr":
-                raise ShellError(13, "a quantum is only used by rr")
-            quantum = parse_int(args[1], "quantum", 1)
+        preempt = False
+        aging = None
+        index = 1
+        while index < len(args):
+            word = args[index]
+            if word == "--preempt":
+                preempt = True
+            elif word == "--aging":
+                if index + 1 >= len(args):
+                    raise ShellError(11, "--aging needs a number of ticks")
+                aging = parse_int(args[index + 1], "aging interval", 1)
+                index = index + 1
+            elif word.startswith("--"):
+                raise ShellError(13, "unknown option " + word)
+            elif quantum is None:
+                quantum = parse_int(word, "quantum", 1)
+            else:
+                raise ShellError(11, "usage: " + usage)
+            index = index + 1
+        if quantum is not None and algorithm != "rr":
+            raise ShellError(13, "a quantum is only used by rr")
+        if (preempt or aging is not None) and algorithm != "priority":
+            raise ShellError(13, "--preempt and --aging only apply to priority")
         if len(self.table) == 0:
             raise ShellError(30, "use load or spawn first")
-        result = scheduler.schedule(self.table.all(), algorithm, quantum)
+        result = scheduler.schedule(self.table.all(), algorithm, quantum, preempt, aging)
         print(scheduler.format_result(result))
         self.record_run(result)
 
@@ -430,6 +454,40 @@ class MiniShell:
         for line in bench.summary_lines(rows):
             print(line)
         print("Wrote " + str(len(rows)) + " rows to " + path)
+
+    def cmd_tlb(self, args):
+        if len(args) < 2:
+            raise ShellError(11, "usage: tlb <pid> <logical> [logical ...]")
+        pid = parse_int(args[0], "pid", 1)
+        if pid not in self.page_tables:
+            raise ShellError(72, "use pagetable " + str(pid) + " <f0 f1 ...> first")
+        addresses = []
+        for text in args[1:]:
+            addresses.append(parse_int(text, "logical address", 0))
+        print(memory.tlb_run(self.page_size, self.page_tables[pid], addresses))
+
+    def cmd_pagerep(self, args):
+        # Concept: Textbook ch. 9 - page-replacement algorithms and Belady's anomaly
+        usage = "pagerep <fifo|lru|opt|all> <frames> <reference string> | pagerep belady"
+        if len(args) == 1 and args[0].lower() == "belady":
+            print(memory.belady_demo())
+            return
+        if len(args) < 3:
+            raise ShellError(11, "usage: " + usage)
+        algorithm = args[0].lower()
+        if algorithm != "all" and algorithm not in memory.REPLACEMENT_ALGORITHMS:
+            raise ShellError(73, "'" + args[0] + "', choose fifo, lru, opt or all")
+        frame_count = parse_int(args[1], "frames", 1, 64)
+        references = []
+        for word in " ".join(args[2:]).replace(",", " ").split():
+            references.append(parse_int(word, "page number", 0))
+        if len(references) == 0 or len(references) > 1000:
+            raise ShellError(13, "give between 1 and 1000 page references")
+        if algorithm == "all":
+            for name in memory.REPLACEMENT_ALGORITHMS:
+                print(memory.format_replacement(name, frame_count, references, False))
+        else:
+            print(memory.format_replacement(algorithm, frame_count, references, True))
 
     def record_run(self, result):
         """Copy the outcome of a run back into the process table, so ps shows it."""

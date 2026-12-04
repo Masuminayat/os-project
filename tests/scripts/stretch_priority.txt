@@ -1,0 +1,10 @@
+# Stretch: starvation under non-pre-emptive priority, and its fix with aging
+load workloads/starve.csv
+sched priority
+sched priority --aging 2
+sched priority --preempt --aging 2
+load workloads/sample.csv
+sched priority --preempt
+sched rr --preempt
+sched priority --aging
+exit

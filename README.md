@@ -66,6 +66,14 @@ AVG_WT=5.75 AVG_TAT=11.25 AVG_RT=5.75 CPU_UTIL=100.00% THROUGHPUT=0.18 SWITCHES=
 Idle time prints as `[a-IDLE-b]` and lowers CPU_UTIL. SWITCHES counts how often the CPU
 moves to a different process (starting the first one is not a switch).
 
+Stretch options:
+
+| Command | What it does |
+|---|---|
+| `sched mlfq` | multilevel feedback queue: Q0 = RR q=4, Q1 = RR q=8, Q2 = FCFS. New processes enter Q0; a process that uses a full quantum drops one queue; a process arriving in a higher queue pre-empts a lower one. Prints an extra `MLFQ FINAL QUEUES:` line. |
+| `sched priority --preempt` | pre-emptive priority: a newly arrived process with a smaller priority number takes the CPU at once |
+| `sched priority [--preempt] --aging N` | aging: every N ticks a process waits in the ready queue, its priority number drops by 1 (min 0). Prints an extra `AGING:` line. `workloads/starve.csv` shows LOW starving (waits 32 ticks) and aging rescuing it (`--aging 2`: 20 ticks). |
+
 ### M2 Synchronization lab (real threads)
 
 | Command | What it does |
@@ -95,6 +103,10 @@ Processes are numbered P0, P1, ... in file order; `request` accepts `1` or `P1`.
 | `pagesize <bytes>` | set the page size (default 4096) |
 | `pagetable <pid> <f0 f1 ...>` | page i of pid is in frame fi |
 | `translate <pid> <logical>` | `PAGE=2 OFFSET=808 FRAME=7 PHYSICAL=29480` or `INVALID: page beyond page table` |
+| `pagerep <fifo\|lru\|opt> <frames> <refs...>` | (Stretch) page-replacement trace and `FAULTS=` / `HITS=` / `FAULT_RATE=`; refs separated by spaces or commas |
+| `tlb <pid> <logical> [logical ...]` | (Stretch) translates each address through a fresh 4-entry TLB with LRU replacement; prints HIT/MISS per address, `HIT_RATIO` and `EAT` (TLB 10 ns, memory 100 ns: hit 110 ns, miss 210 ns) |
+| `pagerep all <frames> <refs...>` | (Stretch) fault summary for FIFO, LRU and OPT on the same string |
+| `pagerep belady` | (Stretch) FIFO on 1 2 3 4 1 2 5 1 2 3 4 5: 9 faults with 3 frames but 10 with 4 (Belady's anomaly); LRU does not suffer from it |
 
 ### M5 Ubuntu validation experiment
 

@@ -79,3 +79,48 @@ def test_paging_and_memory_commands(capsys):
     assert "PAGE=2 OFFSET=808 FRAME=7 PHYSICAL=29480" in out
     assert "ERR 72: " in out
     assert "ERR 12: " in out
+
+
+TEXTBOOK_STRING = [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1]
+
+
+def test_page_replacement_matches_the_textbook_example():
+    assert memory.replace_pages("fifo", 3, TEXTBOOK_STRING)[0] == 15
+    assert memory.replace_pages("lru", 3, TEXTBOOK_STRING)[0] == 12
+    assert memory.replace_pages("opt", 3, TEXTBOOK_STRING)[0] == 9
+
+
+def test_fifo_shows_beladys_anomaly_but_lru_does_not():
+    assert memory.replace_pages("fifo", 3, memory.BELADY_STRING)[0] == 9
+    assert memory.replace_pages("fifo", 4, memory.BELADY_STRING)[0] == 10
+    assert memory.replace_pages("lru", 4, memory.BELADY_STRING)[0] <= memory.replace_pages("lru", 3, memory.BELADY_STRING)[0]
+    assert "BELADY'S ANOMALY" in memory.belady_demo()
+
+
+def test_pagerep_command_and_errors(capsys):
+    sh = MiniShell()
+    for line in ["pagerep opt 3 1,2,3,4,1,2,5", "pagerep clock 3 1", "pagerep fifo 0 1", "pagerep lru 3"]:
+        sh.execute(line)
+    out = capsys.readouterr().out
+    assert "OPT FRAMES=3 FAULTS=5 HITS=2" in out
+    assert "ERR 73: " in out
+    assert "ERR 13: " in out
+    assert "ERR 11: " in out
+
+
+def test_tlb_uses_lru_replacement():
+    tlb = memory.TLB(4)
+    for page in [0, 1, 2, 3]:
+        tlb.insert(page, page + 10)
+    assert tlb.lookup(0) == 10        # page 0 becomes most recently used
+    tlb.insert(4, 14)                 # full: evicts page 1, the least recently used
+    assert tlb.lookup(1) is None
+    assert tlb.lookup(0) == 10
+
+
+def test_tlb_hit_ratio_and_effective_access_time():
+    text = memory.tlb_run(4096, [5, 2, 7, 1], [9000, 9004, 9008, 100, 16400])
+    assert "INVALID: page beyond page table" in text
+    assert "HITS=2 MISSES=2 HIT_RATIO=50.00% EAT=160.00 ns" in text
+    assert memory.effective_access_time(1.0) == 110
+    assert memory.effective_access_time(0.0) == 210

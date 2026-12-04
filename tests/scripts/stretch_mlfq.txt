@@ -1,0 +1,9 @@
+# Stretch: multilevel feedback queue (Q0 RR q=4, Q1 RR q=8, Q2 FCFS)
+spawn A 0 20 1
+spawn B 6 2 1
+spawn C 7 9 1
+sched mlfq
+sched mlfq 4
+load workloads/sample.csv
+sched mlfq
+exit

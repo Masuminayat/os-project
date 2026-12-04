@@ -254,6 +254,10 @@ def run_probe(runs=1, results_dir="results"):
         print("run " + str(run) + "/" + str(runs) + ": 3 CPU-bound + 3 I/O-bound children, nice 0/5/10, taskset -c 0")
         children = launch_children(run, time.perf_counter)
         if snapshot is None:
+            # Give taskset and nice half a second to exec into python3, so ps and
+            # pstree show the real children with their nice values. Wall time is
+            # measured from launch, so this pause does not change the results.
+            time.sleep(0.5)
             snapshot = system_snapshot()   # taken while this run's children are alive
         wait_and_measure(children, time.perf_counter)
         everything.extend(children)

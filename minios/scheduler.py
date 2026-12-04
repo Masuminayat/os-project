@@ -9,16 +9,21 @@ there is no time.sleep anywhere (constraint C2).
 
 from minios import pcb
 
-ALGORITHMS = ["fcfs", "sjf", "srtf", "rr", "priority"]
+ALGORITHMS = ["fcfs", "sjf", "srtf", "rr", "priority", "mlfq"]
 DEFAULT_QUANTUM = 4
+# MLFQ (Stretch): queue 0 = RR with quantum 4, queue 1 = RR with quantum 8,
+# queue 2 = FCFS (no quantum). New processes enter queue 0.
+MLFQ_QUANTA = [4, 8, None]
 IDLE = "IDLE"
 
 
 class ScheduleResult:
     """Everything one scheduling run produced."""
 
-    def __init__(self, algorithm, quantum, processes, timeline, switches):
+    def __init__(self, algorithm, quantum, processes, timeline, switches, levels=None, aged=None):
         self.algorithm = algorithm
+        self.aged = aged             # aging only: list of (name, priority before, priority after)
+        self.levels = levels         # MLFQ only: pid -> queue the process finished in
         self.quantum = quantum
         self.processes = processes   # finished PCB copies, sorted by pid
         self.timeline = timeline     # one entry per tick: a process name or IDLE
@@ -79,10 +84,39 @@ def selection_key(process, algorithm):
     return (process.arrival, process.pid)
 
 
-def pick_next(ready, running, algorithm):
+def pick_mlfq(ready, running, levels):
+    """MLFQ: the front of the highest non-empty queue; a higher queue pre-empts a lower one."""
+    best = None
+    for process in ready:   # ready keeps queue order, so the first one per level is that queue's front
+        if best is None or levels[process.pid] < levels[best.pid]:
+            best = process
+    if running is None:
+        return best
+    if best is not None and levels[best.pid] < levels[running.pid]:
+        return best         # a process in a higher queue arrived: pre-empt
+    return running
+
+
+def time_limit(algorithm, quantum, levels, process):
+    """How many ticks the process may run before it is pre-empted (None = no limit)."""
+    if algorithm == "rr":
+        return quantum
+    if algorithm == "mlfq":
+        return MLFQ_QUANTA[levels[process.pid]]
+    return None
+
+
+def is_preemptive(algorithm, preempt):
+    """SRTF is always pre-emptive; priority only with --preempt (RR/MLFQ pre-empt on their quantum)."""
+    return algorithm == "srtf" or (algorithm == "priority" and preempt)
+
+
+def pick_next(ready, running, algorithm, levels=None, preempt=False):
     """Choose the process that should hold the CPU for the coming tick."""
     # Concept: Lecture 7, ch. 6 - short-term scheduler: selects from the ready queue (pre-emptive vs non-pre-emptive)
-    if running is not None and algorithm != "srtf":
+    if algorithm == "mlfq":
+        return pick_mlfq(ready, running, levels)
+    if running is not None and not is_preemptive(algorithm, preempt):
         return running   # non-pre-emptive: the running process keeps the CPU
     if algorithm == "rr":
         # Round Robin: the ready queue is a FIFO queue, take the process at the front.
@@ -91,7 +125,7 @@ def pick_next(ready, running, algorithm):
         return ready[0]
     candidates = list(ready)
     if running is not None:
-        candidates.append(running)   # SRTF: the running process must compete every tick
+        candidates.append(running)   # pre-emptive: the running process must compete every tick
     best = None
     for process in candidates:
         if best is None or selection_key(process, algorithm) < selection_key(best, algorithm):
@@ -99,13 +133,31 @@ def pick_next(ready, running, algorithm):
     return best
 
 
-def schedule(processes, algorithm, quantum=None):
+def age_waiting_processes(ready, waited, aging):
+    """Aging: every `aging` ticks spent in the ready queue lowers the priority number by 1.
+
+    Lecture 7: "as time progresses increase the priority of the process", the fix
+    for starvation. Only the scheduler's copy of the PCB is changed.
+    """
+    for process in ready:
+        waited[process.pid] = waited.get(process.pid, 0) + 1
+        if waited[process.pid] % aging == 0 and process.priority > 0:
+            process.priority = process.priority - 1
+
+
+def schedule(processes, algorithm, quantum=None, preempt=False, aging=None):
     """Run one algorithm on copies of the given PCBs and return a ScheduleResult."""
     # Concept: Lecture 7, ch. 6 - short-term scheduler and dispatcher, simulated one tick at a time
     if algorithm not in ALGORITHMS:
         raise ValueError("unknown algorithm " + str(algorithm))
     if algorithm == "rr" and quantum is None:
         quantum = DEFAULT_QUANTUM
+    if algorithm == "mlfq" and quantum is not None:
+        raise ValueError("mlfq has fixed quanta 4, 8 and FCFS")
+    if (preempt or aging is not None) and algorithm != "priority":
+        raise ValueError("--preempt and --aging only apply to priority")
+    if aging is not None and aging < 1:
+        raise ValueError("aging interval must be 1 or more")
     if quantum is not None and quantum < 1:
         raise ValueError("quantum must be 1 or more")
 
@@ -117,6 +169,8 @@ def schedule(processes, algorithm, quantum=None):
     ready = []          # the ready queue
     running = None      # the process on the CPU, or None
     used = 0            # ticks the running process has used of its RR quantum
+    levels = {}         # MLFQ: pid -> queue number (0 = highest)
+    waited = {}         # aging: pid -> ticks spent waiting in the ready queue
     last_pid = None     # pid of the last process that used the CPU
     switches = 0
     timeline = []
@@ -129,18 +183,21 @@ def schedule(processes, algorithm, quantum=None):
         while next_job < len(jobs) and jobs[next_job].arrival <= time:
             jobs[next_job].set_state(pcb.READY)
             ready.append(jobs[next_job])
+            levels[jobs[next_job].pid] = 0          # MLFQ: every new process enters queue 0
             next_job = next_job + 1
 
-        # 2. RR: if the quantum ran out, the process goes to the back of the queue.
+        # 2. RR/MLFQ: if the quantum ran out, the process goes to the back of the queue.
         #    This happens AFTER this tick's arrivals joined, so a process arriving
         #    at the same tick is queued before the pre-empted one (rule C5).
-        if algorithm == "rr" and running is not None and used == quantum:
+        if running is not None and used == time_limit(algorithm, quantum, levels, running):
+            if algorithm == "mlfq" and levels[running.pid] < len(MLFQ_QUANTA) - 1:
+                levels[running.pid] = levels[running.pid] + 1   # MLFQ demotion: used a full quantum
             running.set_state(pcb.READY)
             ready.append(running)
             running = None
 
         # 3. The policy decides who runs during this tick (dispatch).
-        chosen = pick_next(ready, running, algorithm)
+        chosen = pick_next(ready, running, algorithm, levels, preempt)
         if chosen is not running:
             if running is not None:
                 # Pre-emption: the running process goes back to the ready queue.
@@ -169,10 +226,21 @@ def schedule(processes, algorithm, quantum=None):
                 running.set_state(pcb.TERMINATED)
                 running = None
                 finished = finished + 1
+        if aging is not None:
+            age_waiting_processes(ready, waited, aging)   # everyone still in the ready queue waited this tick
         time = time + 1
 
     jobs.sort(key=lambda p: p.pid)
-    return ScheduleResult(algorithm, quantum, jobs, timeline, switches)
+    if algorithm != "mlfq":
+        levels = None
+    aged = None
+    if aging is not None:
+        aged = []
+        for original in sorted(processes, key=lambda p: p.pid):
+            for job in jobs:
+                if job.pid == original.pid and job.priority != original.priority:
+                    aged.append((job.name, original.priority, job.priority))
+    return ScheduleResult(algorithm, quantum, jobs, timeline, switches, levels, aged)
 
 
 def gantt_blocks(timeline):
@@ -211,4 +279,16 @@ def format_result(result):
         result.average(result.response), result.cpu_utilization(),
         result.throughput(), result.switches)
     lines.append(summary)
+    if result.levels is not None:
+        finals = []
+        for process in result.processes:
+            finals.append(process.name + "=Q" + str(result.levels[process.pid]))
+        lines.append("MLFQ FINAL QUEUES: " + " ".join(finals))
+    if result.aged is not None:
+        changes = []
+        for name, before, after in result.aged:
+            changes.append(name + " " + str(before) + "->" + str(after))
+        if len(changes) == 0:
+            changes.append("no priority changed")
+        lines.append("AGING: " + ", ".join(changes))
     return "\n".join(lines)

@@ -1,0 +1,8 @@
+# Stretch: page replacement (FIFO, LRU, OPT) and Belady's anomaly
+pagerep all 3 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1
+pagerep lru 3 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1
+pagerep belady
+pagerep fifo 3 1 2 3 4 1 2 5 1 2 3 4 5
+pagerep fifo 4 1 2 3 4 1 2 5 1 2 3 4 5
+pagerep clock 3 1 2
+exit

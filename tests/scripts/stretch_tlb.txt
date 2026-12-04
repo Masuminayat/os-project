@@ -1,0 +1,7 @@
+# Stretch: 4-entry TLB with LRU replacement (TLB 10 ns, memory 100 ns)
+pagesize 4096
+pagetable 1 5 2 7 1 3 8
+tlb 1 9000 9004 9008 100 4200 9010 16400 12300 20500 100 24000 9000
+tlb 1 9000 16400 99999
+tlb 2 100
+exit

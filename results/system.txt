@@ -1,0 +1,73 @@
+$ uname -r
+6.18.58.1-microsoft-standard-WSL2
+
+$ ps -eo pid,ni,pri,stat,comm
+    PID  NI PRI STAT COMMAND
+      1   0  19 Ss   systemd
+      2   0  19 Sl+  init-systemd(Ub
+      3   0  19 S+   init-watcher
+      8   0  19 Sl+  init
+     41  -1  20 S<s  systemd-journal
+     95   0  19 Ss   systemd-udevd
+    107   0  19 Ss   systemd-resolve
+    108   0  19 Ssl  systemd-timesyn
+    111   0  19 S    (udev-worker)
+    112   0  19 S    (udev-worker)
+    113   0  19 S    (udev-worker)
+    114   0  19 S    (udev-worker)
+    115   0  19 S    (udev-worker)
+    116   0  19 S    (udev-worker)
+    118   0  19 S    (udev-worker)
+    119   0  19 S    (udev-worker)
+    120   0  19 S    (udev-worker)
+    121   0  19 S    (udev-worker)
+    122   0  19 S    (udev-worker)
+    123   0  19 S    (udev-worker)
+    124   0  19 S    (udev-worker)
+    125   0  19 S    (udev-worker)
+    126   0  19 S    (udev-worker)
+    127   0  19 S    (udev-worker)
+    128   0  19 S    (udev-worker)
+    129   0  19 S    (udev-worker)
+    131   0  19 S    (udev-worker)
+    132   0  19 S    (udev-worker)
+    137   0  19 S    (udev-worker)
+    138   0  19 S    (udev-worker)
+    139   0  19 S    (udev-worker)
+    140   0  19 S    (udev-worker)
+    141   0  19 S    (udev-worker)
+    142   0  19 S    (udev-worker)
+    154   0  19 Ss   cron
+    155   0  19 Ss   dbus-daemon
+    161   0  19 Ssl  snapd
+    162   0  19 Ss   systemd-logind
+    166   0  19 Ssl  wsl-pro-service
+    170   0  19 Ssl  rsyslogd
+    187   0  19 Ss+  agetty
+    188   0  19 Ssl  unattended-upgr
+    237   0  19 Ss   systemd-timedat
+    280   0  19 Ss   SessionLeader
+    281   0  19 S    Relay(282)
+    282   0  19 Ss+  bash
+    283   0  19 Ss   login
+    327   0  19 Ss   systemd
+    328   0  19 S    (sd-pam)
+    352   0  19 S+   bash
+    374   0  19 S+   python3
+    375   0  19 R+   python3
+    376   5  14 RN+  python3
+    377  10   9 RN+  python3
+    378   0  19 S+   python3
+    379   5  14 SN+  python3
+    380  10   9 RN+  python3
+    382   0  19 R+   ps
+
+$ pstree -p 374
+python3(374)-+-pstree(383)
+             |-python3(375)
+             |-python3(376)
+             |-python3(377)
+             |-python3(378)
+             |-python3(379)
+             `-python3(380)
+
