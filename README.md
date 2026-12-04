@@ -215,15 +215,18 @@ results/     bench.csv, probe.csv, system.txt, plots/*.png; Stretch: fairness.cs
 
 | Module | Owner |
 |---|---|
-| Setup (repository, entry point, `--script`/`--seed`), integration | Masum Abbas |
-| M0 Shell and process table (incl. fork, `ps --tree`, `log`) | Masum Abbas |
-| M1 CPU scheduler (incl. mlfq, `--preempt`, aging, `--animate` bonus) | Masum Abbas |
-| M2 Synchronization lab (incl. readers-writers, `--deadlock`) | Maham Ghazi |
-| M3 Deadlock / Banker's algorithm (incl. `detect`) | Maham Ghazi |
+| Setup (repository, entry point, `--script`/`--seed`), M0 shell and process table | Masum Abbas |
+| M0 Stretch: `fork`, `ps --tree`, `log` | Asfaar Maham Ghazi |
+| M1 CPU scheduler: FCFS, SJF, SRTF, RR, priority | Masum Abbas |
+| M1 Stretch: `mlfq`, `--preempt`, aging | Zaheem Sajid |
+| Bonus: `sched --animate` | Asfaar Maham Ghazi |
+| M2 Synchronization lab (incl. readers-writers, `--deadlock`) | Asfaar Maham Ghazi |
+| M3 Deadlock: Banker's algorithm (incl. `detect`, wait-for graph) | Asfaar Maham Ghazi |
 | M4 Memory management (incl. TLB, `pagerep`) | Zaheem Sajid |
 | M5 Ubuntu probe (incl. `probe compare`) | Zaheem Sajid |
 | M6 Benchmark and analysis (incl. fairness, Little's formula) | Zaheem Sajid |
-| README and report | Masum Abbas |
+| README | Zaheem Sajid |
+| Report | Masum Abbas |
 
 ## Known limitations
 
