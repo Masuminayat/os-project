@@ -119,7 +119,7 @@ GANTT: [0-P1-4] [4-P2-7] [7-P3-11] [11-P4-15] [15-P1-16] [16-P3-20] [20-P4-22]
 
 | Command | What it does |
 |---|---|
-| `sync race [threads]` | 2 threads x 1,000,000 increments: first without a lock (wrong total, lost updates), then with a `Lock` (correct total) |
+| `sync race [threads] [seconds]` | 2 threads (1-8) x 1,000,000 increments: first without a lock (wrong total, lost updates), then with a `Lock` (correct total). The live log shows every 250,000 increments. `seconds` (optional) is a time limit per run; then `expected` = the increments really done before the threads stopped |
 | `sync bounded-buffer [threads] [seconds]` | `threads` producers and `threads` consumers (default 2, 3 s) on a buffer of 5, using one mutex and two semaphores |
 | `sync philosophers [N] [seconds]` | N dining philosophers (default 5, 3 s); forks are taken in increasing order, so no deadlock; prints meals per philosopher |
 | `sync readers-writers [readers] [seconds]` | (Stretch) `readers` readers (default 3) and 2 writers share data; many readers may read together, a writer is alone; writer priority: a waiting writer stops new readers. Prints reads, writes, `violations=0` and average waits |
@@ -215,13 +215,15 @@ results/     bench.csv, probe.csv, system.txt, plots/*.png; Stretch: fairness.cs
 
 | Module | Owner |
 |---|---|
-| M0 Shell and process table | (to fill in) |
-| M1 CPU scheduler | (to fill in) |
-| M2 Synchronization lab | (to fill in) |
-| M3 Banker's algorithm | (to fill in) |
-| M4 Memory management | (to fill in) |
-| M5 Ubuntu probe | (to fill in) |
-| M6 Benchmark and analysis | (to fill in) |
+| Setup (repository, entry point, `--script`/`--seed`), integration | Masum Abbas |
+| M0 Shell and process table (incl. fork, `ps --tree`, `log`) | Masum Abbas |
+| M1 CPU scheduler (incl. mlfq, `--preempt`, aging, `--animate` bonus) | Masum Abbas |
+| M2 Synchronization lab (incl. readers-writers, `--deadlock`) | Maham Ghazi |
+| M3 Deadlock / Banker's algorithm (incl. `detect`) | Maham Ghazi |
+| M4 Memory management (incl. TLB, `pagerep`) | Zaheem Sajid |
+| M5 Ubuntu probe (incl. `probe compare`) | Zaheem Sajid |
+| M6 Benchmark and analysis (incl. fairness, Little's formula) | Zaheem Sajid |
+| README and report | Masum Abbas |
 
 ## Known limitations
 

@@ -368,11 +368,14 @@ class MiniShell:
         check_arg_count(args, 1, 4, usage)
         problem = args[0].lower()
         if problem == "race":
-            check_arg_count(args, 1, 2, "sync race [threads]")
+            check_arg_count(args, 1, 3, "sync race [threads] [seconds]")
             threads = 2
+            seconds = None                   # no time limit: every thread does all its increments
             if len(args) >= 2:
                 threads = parse_int(args[1], "threads", 1, 8)
-            sync_lab.race_demo(threads)
+            if len(args) == 3:
+                seconds = parse_int(args[2], "seconds", 1, 60)
+            sync_lab.race_demo(threads, seconds=seconds)
         elif problem == "bounded-buffer":
             check_arg_count(args, 1, 3, "sync bounded-buffer [threads] [seconds]")
             pairs = 2
@@ -620,7 +623,7 @@ class MiniShell:
         self.memory = None
         self.page_size = 4096
         self.page_tables = {}
-        print("Reset: process table, Banker's data, memory and page tables cleared.")
+        print("Reset: process table, log, Banker's data, memory and page tables cleared.")
 
     def cmd_exit(self, args):
         check_arg_count(args, 0, 0, "exit")

@@ -79,3 +79,9 @@ def test_bench_writes_fairness_csv_with_little_holding(tmp_path):
     for row in rows:
         assert 0 < float(row["jain"]) <= 1
         assert abs(float(row["little_l"]) - float(row["lambda_w"])) < 0.001
+
+
+def test_bench_csv_uses_lf_line_endings_on_every_os(tmp_path):
+    path = tmp_path / "bench.csv"
+    bench.run_bench(1, 1, str(path))
+    assert b"\r" not in path.read_bytes()      # same bytes as the copy git stores

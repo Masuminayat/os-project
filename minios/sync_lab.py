@@ -44,57 +44,99 @@ def write_value(counter, value):
     counter.value = value
 
 
-def increment_without_lock(counter, times):
+PROGRESS_EVERY = 250000     # live log line every 250,000 increments
+CHECK_CLOCK_EVERY = 10000   # look at the clock every 10,000 increments
+
+
+def should_stop(count, times, deadline, log):
+    """Called by a thread after each increment: logs progress and checks the time limit."""
+    name = threading.current_thread().name
+    if count % PROGRESS_EVERY == 0:
+        log.log(name + " has done " + str(count) + " increments")
+    if count == times:
+        return False                         # all work done, the loop ends by itself
+    if deadline is not None and count % CHECK_CLOCK_EVERY == 0:
+        if time.perf_counter() >= deadline:
+            log.log(name + " stops: time limit reached after " + str(count) + " increments")
+            return True
+    return False
+
+
+def increment_without_lock(counter, times, done, deadline, log):
     """count = count + 1 as two separate steps: read, then write.
 
     Another thread can run between the read and the write. It then writes
     its own value, and one of the two increments is lost (a lost update).
     """
-    for _ in range(times):
+    count = 0
+    while count < times:
         current = read_value(counter)        # read the shared value
         write_value(counter, current + 1)    # write it back (may overwrite another thread)
+        count = count + 1
+        if should_stop(count, times, deadline, log):
+            break
+    done[threading.current_thread().name] = count   # each thread writes only its own key
 
 
-def increment_with_lock(counter, times, lock):
+def increment_with_lock(counter, times, done, deadline, log, lock):
     """The same steps, but inside a critical section protected by a mutex lock."""
-    for _ in range(times):
+    count = 0
+    while count < times:
         with lock:                           # acquire() ... release()
             current = read_value(counter)
             write_value(counter, current + 1)
+        count = count + 1
+        if should_stop(count, times, deadline, log):
+            break
+    done[threading.current_thread().name] = count
 
 
-def run_counter_threads(thread_count, times, lock, log, label):
-    """Start thread_count real threads that each add 1 to the counter `times` times."""
+def run_counter_threads(thread_count, times, lock, log, label, seconds=None):
+    """Start thread_count real threads that each add 1 to the counter `times` times
+    (or until `seconds` have passed). Returns (counter value, increments really done)."""
     # Concept: Lecture 8, ch. 5 - race condition on shared data between concurrent threads
     counter = Counter()
+    done = {}                                # thread name -> increments it did
+    deadline = None
+    if seconds is not None:
+        deadline = time.perf_counter() + seconds
     threads = []
     for number in range(1, thread_count + 1):
         if lock is None:
-            worker = threading.Thread(target=increment_without_lock, args=(counter, times))
+            worker = threading.Thread(target=increment_without_lock,
+                                      args=(counter, times, done, deadline, log))
         else:
-            worker = threading.Thread(target=increment_with_lock, args=(counter, times, lock))
+            worker = threading.Thread(target=increment_with_lock,
+                                      args=(counter, times, done, deadline, log, lock))
         worker.name = "T" + str(number)
         threads.append(worker)
     for worker in threads:
         log.log(worker.name + " started " + label)
         worker.start()
+    attempted = 0
     for worker in threads:
         worker.join()
         log.log(worker.name + " finished")
-    return counter.value
+        attempted = attempted + done[worker.name]
+    return counter.value, attempted
 
 
-def race_demo(thread_count=2, times=1000000, log=None):
-    """Run the counter first without a lock, then with one. Returns both totals."""
+def race_demo(thread_count=2, times=1000000, log=None, seconds=None):
+    """Run the counter first without a lock, then with one. Returns both totals.
+
+    seconds (optional) is a time limit for each run; then `expected` is the number
+    of increments the threads really did before they stopped."""
     # Concept: Lecture 8, ch. 5 - critical-section problem and its solution with a mutex lock
     if log is None:
         log = EventLog()
-    expected = thread_count * times
+    limit_text = ""
+    if seconds is not None:
+        limit_text = ", time limit " + str(seconds) + " s per run"
     print("RACE CONDITION: " + str(thread_count) + " threads x " + str(times)
-          + " increments, expected total " + str(expected))
+          + " increments, expected total " + str(thread_count * times) + limit_text)
 
     print("--- run 1: WITHOUT a lock ---")
-    unsafe_total = run_counter_threads(thread_count, times, None, log, "(no lock)")
+    unsafe_total, expected = run_counter_threads(thread_count, times, None, log, "(no lock)", seconds)
     lost = expected - unsafe_total
     print("WITHOUT LOCK: total=" + str(unsafe_total) + " expected=" + str(expected)
           + " lost_updates=" + str(lost))
@@ -103,7 +145,7 @@ def race_demo(thread_count=2, times=1000000, log=None):
 
     print("--- run 2: WITH a lock ---")
     lock = threading.Lock()
-    safe_total = run_counter_threads(thread_count, times, lock, log, "(with lock)")
+    safe_total, expected = run_counter_threads(thread_count, times, lock, log, "(with lock)", seconds)
     print("WITH LOCK: total=" + str(safe_total) + " expected=" + str(expected)
           + " lost_updates=" + str(expected - safe_total))
     return unsafe_total, safe_total

@@ -12,13 +12,30 @@ def quiet_log():
 
 def test_lock_gives_the_exact_total():
     lock = threading.Lock()
-    total = sync_lab.run_counter_threads(2, 100000, lock, quiet_log(), "")
+    total, attempted = sync_lab.run_counter_threads(2, 100000, lock, quiet_log(), "")
     assert total == 200000
+    assert attempted == 200000
 
 
 def test_without_lock_the_total_is_never_too_high():
-    total = sync_lab.run_counter_threads(2, 100000, None, quiet_log(), "")
+    total, attempted = sync_lab.run_counter_threads(2, 100000, None, quiet_log(), "")
+    assert attempted == 200000
     assert 0 < total <= 200000
+
+
+def test_race_time_limit_stops_the_threads_early():
+    # 100 million increments cannot finish in 1 s, so the time limit must stop both threads
+    lock = threading.Lock()
+    total, attempted = sync_lab.run_counter_threads(2, 100000000, lock, quiet_log(), "", seconds=1)
+    assert 0 < attempted < 200000000
+    assert total == attempted                    # with the lock nothing is lost, even when stopped early
+
+
+def test_race_live_log_reports_progress():
+    log = quiet_log()
+    sync_lab.run_counter_threads(2, 500000, None, log, "")
+    # 2 started + 2 finished + 2 progress lines per thread (250,000 and 500,000)
+    assert log.count == 8
 
 
 def test_race_demo_reports_correct_total_with_lock(capsys):
@@ -51,11 +68,20 @@ def test_sync_command_errors(capsys):
     sh = MiniShell()
     sh.execute("sync juggling")
     sh.execute("sync philosophers 1")
-    sh.execute("sync race 2 5")
+    sh.execute("sync race 2 5 9")
+    sh.execute("sync race 2 0")
     out = capsys.readouterr().out.splitlines()
     assert out[0].startswith("ERR 50: ")
     assert out[1].startswith("ERR 13: ")
     assert out[2].startswith("ERR 11: ")
+    assert out[3].startswith("ERR 13: ")
+
+
+def test_sync_race_accepts_threads_and_seconds(capsys):
+    MiniShell().execute("sync race 2 1")
+    out = capsys.readouterr().out
+    assert "time limit 1 s per run" in out
+    assert "WITH LOCK: total=" in out and "lost_updates=0" in out
 
 
 def test_find_cycle_in_a_wait_for_graph():

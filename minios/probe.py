@@ -229,7 +229,7 @@ def cell(value, digits):
 
 def write_csv(children, path):
     with open(path, "w", newline="") as handle:
-        writer = csv.writer(handle)
+        writer = csv.writer(handle, lineterminator="\n")   # LF on every OS, as git stores it
         writer.writerow(["run", "group", "nice", "pid", "wall_s", "user_s", "sys_s",
                          "voluntary_ctxt_switches", "nonvoluntary_ctxt_switches"])
         for child in children:
@@ -329,7 +329,7 @@ def compare_lines(results):
 
 def write_compare_csv(results, path):
     with open(path, "w", newline="") as handle:
-        writer = csv.writer(handle)
+        writer = csv.writer(handle, lineterminator="\n")   # LF on every OS, as git stores it
         writer.writerow(["config", "policy", "cores", "run", "group", "nice", "pid", "wall_s", "user_s",
                          "sys_s", "voluntary_ctxt_switches", "nonvoluntary_ctxt_switches"])
         for name, policy_name, cores, children in results:

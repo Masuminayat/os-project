@@ -84,7 +84,7 @@ def write_rows(path, columns, rows):
     if folder != "":
         os.makedirs(folder, exist_ok=True)
     with open(path, "w", newline="") as handle:
-        writer = csv.writer(handle)
+        writer = csv.writer(handle, lineterminator="\n")   # LF on every OS, as git stores it
         writer.writerow(columns)
         for row in rows:
             writer.writerow(row)
